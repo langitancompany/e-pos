@@ -121,7 +121,7 @@ export function deltaPercent(current: number, previous: number): number | null {
 
 const METHOD_LABELS: Record<string, string> = {
   tunai: "Tunai",
-  transfer: "Transfer bank",
+  transfer: "QRIS/Transfer",
   qris: "QRIS",
   tempo: "Tempo (piutang)",
   lainnya: "Lainnya",

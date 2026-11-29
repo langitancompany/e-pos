@@ -1,11 +1,11 @@
 "use client";
 
 // app/components/kasir/SinglePaymentForm.tsx
-// ── Dipecah dari PaymentModal.tsx — form pembayaran satu metode (Tunai / Digital / Piutang).
+// ── Dipecah dari PaymentModal.tsx — form pembayaran satu metode (Tunai / QRIS/Transfer / Digital / Piutang).
 // JSX dipindah apa adanya; state & handler tetap di PaymentModal.tsx dan
 // dikirim lewat props.
 
-import { QrCode, CalendarClock, User, Phone } from "lucide-react";
+import { QrCode, CalendarClock, User, Phone, Landmark } from "lucide-react";
 import type { PaymentMethod } from "@/lib/pos/transactionApi";
 import MoneyInput from "@/app/components/ui/MoneyInput";
 import Button from "@/app/components/ui/Button";
@@ -46,7 +46,7 @@ export default function SinglePaymentForm({
   return (
     <>
       <div
-        className={`grid gap-2 mb-6 ${availableMethods.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}
+        className={`grid gap-2 mb-6 ${availableMethods.length === 2 ? "grid-cols-2" : availableMethods.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}
       >
         {availableMethods.map(({ value, label, icon: Icon }) => (
           <button
@@ -162,6 +162,21 @@ export default function SinglePaymentForm({
               {changeAmount < 0 ? "Rp 0" : formatRp(changeAmount)}
             </span>
           </div>
+        </div>
+      )}
+
+      {/* ── TAMBAHAN (057) ── QRIS statis / transfer bank: tidak ada
+            verifikasi otomatis, jadi kasir wajib mengecek dana sudah masuk. */}
+      {method === "TRANSFER" && (
+        <div className="p-4 bg-lco-teal/10 rounded-xl border border-lco-teal/30 text-center">
+          <Landmark className="w-6 h-6 mx-auto text-lco-teal mb-2" />
+          <p className="text-xs text-zinc-600 dark:text-zinc-400">
+            Pelanggan membayar{" "}
+            <span className="font-mono font-semibold">{formatRp(total)}</span>{" "}
+            lewat QRIS toko atau transfer bank. Pastikan dana sudah masuk
+            (cek notifikasi atau mutasi rekening) sebelum menekan Proses
+            Pembayaran.
+          </p>
         </div>
       )}
 

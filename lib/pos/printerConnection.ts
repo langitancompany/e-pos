@@ -1,36 +1,14 @@
-// lib/pos/printerConnection.ts
-// ── TAMBAHAN (Pengaturan > Printer) ── Lapisan koneksi ke printer FISIK,
-// dipisah dari hook React (hooks/usePrinterProfiles.ts) supaya file ini
-// murni wrapper Web Bluetooth/WebUSB + builder byte ESC/POS, tanpa state —
-// pola yang sama seperti lib/pos/printLogic.ts (logika cetak dipisah dari
-// komponen React yang memanggilnya).
+// Koneksi ke printer fisik: Web Bluetooth, WebUSB, dan builder byte ESC/POS. Tanpa state React,
+// state ada di hooks/usePrinterProfiles.ts.
 //
-// ── Kenapa cuma 3 tipe koneksi (bluetooth/usb/browser), bukan "jaringan/LAN"
-// mentah lewat IP:port? ── Printer thermal jaringan biasanya menerima data
-// ESC/POS mentah lewat socket TCP port 9100 ("raw/JetDirect"). Browser TIDAK
-// PERNAH bisa membuka socket TCP sembarang (bukan keterbatasan proyek ini —
-// itu batasan platform web demi keamanan, sama seperti kenapa browser tidak
-// bisa jadi klien FTP/SSH). Makanya printer jaringan di sini diarahkan lewat
-// tipe "browser" — device itu didaftarkan sebagai printer default di OS
-// (Windows/macOS "Add Printer" via IP), lalu dipanggil lewat dialog cetak
-// bawaan browser (window.print()), PERSIS mekanisme yang sudah dipakai
-// printLogic.ts untuk struk & nota selama ini. Bluetooth dan USB, sebaliknya,
-// BISA disambungkan langsung dari browser (Web Bluetooth API / WebUSB API)
-// tanpa driver/OS print dialog — makanya dua tipe itu dapat alur "cari
-// printer aktif" & tes koneksi/print yang sungguhan menyambung ke device.
+// Tipe koneksi hanya bluetooth, usb, dan browser. Browser tidak bisa membuka socket TCP ke IP:port,
+// jadi printer jaringan didaftarkan sebagai printer OS dan dicetak lewat window.print() (tipe "browser").
+// Bluetooth dan USB bisa langsung disambungkan dari browser tanpa driver.
 //
-// ── Kenapa definisi tipe Bluetooth/USB ditulis manual di sini (bukan pasang
-// paket @types/web-bluetooth) ── tsconfig.json proyek ini cuma include lib
-// "dom" bawaan TypeScript, yang TIDAK menyertakan Web Bluetooth/WebUSB (API
-// ini masihексperimental & Chromium-only, belum bagian standar DOM). Daripada
-// menambah dependency baru (lihat catatan header PromoModule.tsx soal Aturan
-// Main §18.8 — nambah dependency harus ada alasan). API ini masih
-// eksperimental (Chromium-only), jadi cukup didefinisikan subset minimal
-// yang benar-benar dipakai di sini, lalu `navigator` di-cast inline — pola
-// PERSIS yang sudah dipakai printLogic.ts untuk `navigator.share`/`canShare`
-// (Web Share API, juga tidak lengkap di lib.dom versi TS ini).
+// Tipe Web Bluetooth dan WebUSB ditulis manual karena tsconfig hanya memuat lib "dom" bawaan TypeScript.
+// Keduanya masih eksperimental dan hanya di Chromium, jadi cukup subset yang dipakai di sini.
 
-// ── Tipe minimal Web Bluetooth ──────────────────────────────────────────
+// Tipe minimal Web Bluetooth.
 
 export interface MinimalBluetoothRemoteGATTCharacteristic {
   uuid?: string;
@@ -84,7 +62,7 @@ interface MinimalBluetooth {
   getDevices?(): Promise<MinimalBluetoothDevice[]>;
 }
 
-// ── Tipe minimal WebUSB ─────────────────────────────────────────────────
+// Tipe minimal WebUSB.
 
 interface MinimalUsbEndpoint {
   direction: "in" | "out";
@@ -136,11 +114,7 @@ function getNav(): NavigatorWithPrinterApis {
   return navigator as NavigatorWithPrinterApis;
 }
 
-// ── TAMBAHAN (auto-print tanpa dialog sistem) ── Import type-only (tidak
-// bikin circular import karena printLogic.ts tidak mengimpor apa pun dari
-// file ini) + dua formatter kecil yang sebelumnya private di printLogic.ts,
-// supaya format Rupiah/label metode pembayaran di struk ESC/POS SELALU
-// identik dengan struk HTML (window.print), tidak ditulis ulang dua kali.
+// Import type-only, dan formatter Rupiah serta metode bayar yang juga dipakai printLogic.ts.
 import type { ReceiptData } from "./printLogic";
 import type { ReceiptBrand } from "./receiptBrand";
 import { DEFAULT_PROMO_TEXT, type ReceiptQr } from "./receiptQr";
@@ -154,21 +128,14 @@ export function isWebUsbSupported(): boolean {
   return typeof navigator !== "undefined" && !!getNav().usb;
 }
 
-// ── UUID service/characteristic printer BLE generik ──────────────────────
-// Dipakai HAMPIR SEMUA printer thermal Bluetooth murah (58mm/80mm) yang
-// dijual lintas merek ("Zjiang", "Goojprt", "MHT-P58", dst) — semuanya
-// memakai modul BLE-ke-serial generik yang sama, jadi UUID ini sama persis
-// walau mereknya beda-beda. Printer bermerek besar (Epson/Star) dengan SDK
-// resmi sendiri punya UUID berbeda dan di luar cakupan langkah ini.
+// UUID service dan characteristic BLE generik. Dipakai hampir semua printer thermal Bluetooth 58/80mm.
+// Printer bermerek besar punya UUID sendiri dan belum didukung.
 export const GENERIC_BLE_PRINTER_SERVICE = "000018f0-0000-1000-8000-00805f9b34fb";
 export const GENERIC_BLE_PRINTER_CHARACTERISTIC =
   "00002af1-0000-1000-8000-00805f9b34fb";
 
-// ── PERUBAHAN (printer BLE merek lain, mis. iWare) ── Tidak semua printer
-// BLE memakai pasangan 18f0/2af1. Web Bluetooth HANYA mengizinkan akses ke
-// service yang didaftarkan di optionalServices saat requestDevice(), jadi
-// semua service yang umum dipakai printer thermal didaftarkan di sini, lalu
-// connectBluetoothPrinter() mencari characteristic yang bisa ditulis.
+// Web Bluetooth hanya mengizinkan service yang didaftarkan di optionalServices saat requestDevice().
+// Karena itu semua service umum printer thermal didaftarkan di sini.
 export const BLE_PRINTER_SERVICE_CANDIDATES = [
   GENERIC_BLE_PRINTER_SERVICE, // 18f0 (generik)
   "49535343-fe7d-4ae5-8fa9-9fafd205e455", // ISSC / Microchip transparent UART
@@ -182,9 +149,7 @@ export const BLE_PRINTER_SERVICE_CANDIDATES = [
   "0000fff0-0000-1000-8000-00805f9b34fb",
 ];
 
-// ── Builder perintah ESC/POS untuk tes print ─────────────────────────────
-// Sengaja terpisah dari template struk (printLogic.ts) — tes print di sini
-// tidak butuh data transaksi, cuma perlu membuktikan koneksi jalan.
+// Builder ESC/POS untuk tes print. Tidak butuh data transaksi, hanya membuktikan koneksi.
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -219,23 +184,11 @@ export function buildTestPrintBytes(
   return new Uint8Array(bytes);
 }
 
-// ── TAMBAHAN (auto-print tanpa dialog sistem) ── Builder ESC/POS untuk
-// struk TRANSAKSI SUNGGUHAN (bukan tes print) — dipakai `printReceipt()` di
-// hooks/usePrinterProfiles.ts saat printer aktif kasir bertipe Bluetooth/
-// USB. Berbeda dari printThermalReceipt()/printA6Nota() di printLogic.ts:
-// dua fungsi itu menghasilkan HTML lalu memanggil window.print() (SELALU
-// memunculkan dialog cetak browser/OS — batasan platform, bukan bug), fungsi
-// ini menghasilkan BYTE MENTAH yang ditulis langsung ke printer lewat GATT
-// characteristic (Bluetooth) / endpoint OUT (USB) — tidak pernah menyentuh
-// window.print(), jadi tidak pernah ada dialog apa pun.
+// Builder ESC/POS untuk struk transaksi sungguhan, dipakai printReceipt() di usePrinterProfiles.ts.
+// Menghasilkan byte mentah yang ditulis langsung ke printer, jadi tidak pernah memunculkan dialog cetak.
 //
-// ── PERBAIKAN (printer 80mm) ── Lebar baris teks dalam karakter font default
-// (Font A, 12 titik/karakter): kertas 80mm (576 titik) = 48 karakter, kertas
-// 58mm (384 titik) = 32 karakter. Printer iWare XS-80BT / RPP02N_BLE memakai
-// kertas 80mm (79,5 mm, 576 titik/baris), jadi 48. Kalau suatu saat dipakai
-// printer 58mm, cukup ubah angka ini kembali ke 32.
-// Catatan: teks berukuran besar (ESC ! 0x30 = 2x lebar) hanya muat setengahnya
-// (24 karakter) — semua judul besar di bawah masih jauh di bawah batas itu.
+// Lebar baris: kertas 80mm = 48 karakter (Font A), 58mm = 32 karakter. Printer iWare XS-80BT dan
+// RPP02N_BLE memakai 80mm. Kalau dipakai 58mm, ubah ke 32. Teks besar (ESC ! 0x30) hanya muat 24.
 const RECEIPT_WIDTH = 48;
 
 /** Pecah teks per kata supaya tidak terpotong di tengah kata. */
@@ -260,11 +213,7 @@ function wrapText(value: string, width = RECEIPT_WIDTH): string[] {
   return out;
 }
 
-/**
- * Pecah teks per kata, lalu SEIMBANGKAN panjang tiap baris supaya tidak ada
- * baris "yatim" (mis. satu kata pendek sendirian di baris kedua). Jumlah baris
- * sama dengan wrapText() biasa — hanya pembagiannya yang lebih rata.
- */
+/** Pecah per kata, lalu seimbangkan panjang baris agar tidak ada satu kata yatim. Jumlah baris sama dengan wrapText(). */
 function wrapBalanced(value: string, width = RECEIPT_WIDTH): string[] {
   const lines = wrapText(value, width);
   if (lines.length < 2) return lines;
@@ -285,10 +234,7 @@ function labelLines(label: string, value: string): string[] {
   return parts.map((part, i) => (i === 0 ? label : " ".repeat(label.length)) + part);
 }
 
-// ── PERBAIKAN (ruang kosong sebelum potong) ── Jarak kosong di bawah isi
-// struk sebelum pisau auto-cut memotong, dalam TITIK (8 titik = 1 mm; 160 =
-// 20 mm). Sebelumnya hanya 3x LF (± 11 mm) sehingga QR mepet area potong.
-// Kalau terasa kebanyakan/kurang, ubah angka ini (maks 255 per perintah).
+// Ruang kosong sebelum pisau auto-cut, dalam titik (8 titik = 1 mm). Maksimal 255 per perintah.
 const FEED_BEFORE_CUT_DOTS = 160;
 
 /** Ratakan `left` di kiri dan `right` di kanan dalam `width` karakter (mis. "Total" ...... "15.000"). */
@@ -298,13 +244,7 @@ function padLine(left: string, right: string, width = RECEIPT_WIDTH): string {
   return left + " ".repeat(space) + right;
 }
 
-/**
- * ── TAMBAHAN (struk Buka Kasir dibedakan dari struk penjualan) ── Byte ESC/POS
- * struk Buka Kasir: judul besar berbingkai "BUKA KASIR", nominal modal awal
- * besar, kolom paraf, penutup "BUKAN BUKTI PENJUALAN". Tanpa item/subtotal/
- * bayar/kembali dan tanpa barcode — sengaja tidak mirip struk penjualan.
- * Dipanggil dari buildReceiptBytes() kalau `data.kind === "shift_open"`.
- */
+/** Byte ESC/POS struk Buka Kasir: judul berbingkai, modal awal besar, kolom paraf. Tanpa item, subtotal, bayar, dan barcode. */
 function buildShiftOpenBytes(
   data: ReceiptData,
   brand?: ReceiptBrand | null,
@@ -386,12 +326,7 @@ function buildShiftOpenBytes(
   return new Uint8Array(bytes);
 }
 
-/**
- * ── TAMBAHAN (struk Tutup Sesi Kas) ── Byte ESC/POS struk Tutup Sesi: judul
- * berbingkai "TUTUP SESI KAS", rincian kas, kas seharusnya, uang hitung,
- * selisih, kolom paraf. Dipanggil dari buildReceiptBytes() kalau
- * `data.kind === "shift_close"`.
- */
+/** Byte ESC/POS struk Tutup Sesi: judul berbingkai, rincian kas, kas seharusnya, uang hitung, selisih, dan kolom paraf. */
 function buildShiftCloseBytes(
   data: ReceiptData,
   brand?: ReceiptBrand | null,
@@ -497,9 +432,7 @@ function buildShiftCloseBytes(
 }
 
 /** Bangun byte mentah ESC/POS untuk SATU struk transaksi (dipakai bluetooth/usb). */
-// ── PERUBAHAN (logo + tulisan merek) ── `brand` opsional (lihat
-// lib/pos/receiptBrand.ts): ada -> kepala struk dicetak sebagai bitmap
-// (ikon + "Langitan.co" Inter) menggantikan teks nama toko; null -> teks lama.
+// brand opsional (receiptBrand.ts): kalau ada, kepala struk dicetak sebagai bitmap. Null, teks nama toko.
 export function buildReceiptBytes(
   data: ReceiptData,
   brand?: ReceiptBrand | null,
@@ -577,9 +510,7 @@ export function buildReceiptBytes(
   for (const l of wrapBalanced(data.footerText || "Terima kasih atas kunjungan Anda")) line(l);
   line();
 
-  // Barcode nomor struk pakai perintah barcode NATIVE printer (GS k, CODE128
-  // subset B) — bukan buildBarcodeSvgSafe() dari barcode.ts (itu khusus SVG
-  // untuk struk HTML/window.print, tidak relevan untuk byte mentah).
+  // Barcode nomor struk memakai perintah native printer (GS k, CODE128), bukan SVG dari barcode.ts.
   try {
     const code128Payload = `{B${data.receiptNo}`; // "{B" = pilih subset B (Epson GS k spec)
     const codeBytes = Array.from(encoder.encode(code128Payload));
@@ -592,8 +523,7 @@ export function buildReceiptBytes(
     // jangan sampai gagal cetak seluruh struk gara-gara ini.
   }
 
-  // ── TAMBAHAN (QR promosi) ── Paling bawah: teks ajakan lalu QR (bitmap,
-  // sudah berisi margin putih sendiri). Ada hanya kalau QR berhasil dibuat.
+  // QR promosi di paling bawah, dengan teks ajakan. Hanya ada kalau QR berhasil dibuat.
   if (qr) {
     raw(ESC, 0x61, 0x01); // tengah
     line();
@@ -607,7 +537,7 @@ export function buildReceiptBytes(
   return new Uint8Array(bytes);
 }
 
-// ── Bluetooth ─────────────────────────────────────────────────────────────
+// Bluetooth.
 
 /** Buka dialog pilih perangkat Bluetooth bawaan browser ("cari printer"). */
 export async function requestBluetoothPrinter(): Promise<MinimalBluetoothDevice> {
@@ -617,10 +547,7 @@ export async function requestBluetoothPrinter(): Promise<MinimalBluetoothDevice>
       "Browser ini tidak mendukung Web Bluetooth. Gunakan Chrome/Edge terbaru di desktop atau Android.",
     );
   }
-  // acceptAllDevices: true — banyak printer BLE murah mengiklankan nama
-  // generik ("BlueTooth Printer", dst) tanpa service UUID di paket
-  // advertisement-nya, jadi filter by-service akan membuatnya tidak
-  // kelihatan sama sekali di dialog pilih perangkat.
+  // acceptAllDevices: banyak printer BLE murah tidak mengiklankan service UUID, jadi filter akan menyembunyikannya.
   return bluetooth.requestDevice({
     acceptAllDevices: true,
     optionalServices: BLE_PRINTER_SERVICE_CANDIDATES,
@@ -689,14 +616,9 @@ export async function connectBluetoothPrinter(
   );
 }
 
-// ── PERBAIKAN (koneksi bertahan setelah refresh) ── Refresh halaman SELALU
-// memutus koneksi GATT (browser menutupnya saat halaman dibuang), dan handle
-// device di memori ikut hilang. Izin ke printer-nya sendiri TETAP tersimpan,
-// jadi printer bisa diambil lagi lewat navigator.bluetooth.getDevices() lalu
-// disambung TANPA dialog dan tanpa klik. Tapi gatt.connect() langsung sering
-// gagal ("no longer in range") karena browser belum "melihat" printer di
-// halaman yang baru dibuka. Pola resmi Chrome: pantau iklan Bluetooth printer
-// (watchAdvertisements), tunggu sampai iklannya terdengar, baru connect.
+// Refresh memutus koneksi GATT, tapi izin printer tetap tersimpan. Printer diambil lagi lewat
+// getDevices(), lalu disambung setelah iklannya terdengar (watchAdvertisements), karena
+// gatt.connect() langsung sering gagal.
 function waitForBluetoothAdvertisement(
   device: MinimalBluetoothDevice,
   timeoutMs: number,
@@ -737,11 +659,7 @@ function waitForBluetoothAdvertisement(
   });
 }
 
-/**
- * Sambung ulang ke printer yang SUDAH pernah diizinkan, tanpa dialog.
- * Coba langsung dulu (cepat kalau printer baru saja terdengar); kalau gagal,
- * tunggu iklan Bluetooth printer (maks `timeoutMs`) lalu coba sekali lagi.
- */
+/** Sambung ulang ke printer yang sudah pernah diizinkan, tanpa dialog. Kalau gagal, tunggu iklannya lalu coba sekali lagi. */
 export async function reconnectBluetoothPrinter(
   device: MinimalBluetoothDevice,
   timeoutMs = 8000,
@@ -759,24 +677,11 @@ export async function reconnectBluetoothPrinter(
   }
 }
 
-// ── PERUBAHAN (printer BLE merek lain, mis. iWare RPP02N) ── Printer BLE
-// murah sering punya MTU kecil (20 byte per tulis). Potongan yang lebih besar
-// dari MTU-3 bisa DIPOTONG DIAM-DIAM oleh stack Bluetooth (printer menerima
-// sebagian byte lalu macet menunggu sisanya) — itu sebabnya default-nya 20.
-//
-// ── PERBAIKAN (cetak nyendat di header/QR) ── Penyebab nyendat: bitmap logo +
-// QR (ribuan byte) tiba lebih lambat daripada kecepatan cetak kepala thermal,
-// jadi printer cetak sedikit -> kehabisan data -> berhenti -> lanjut lagi.
-// Penyelesaiannya ada dua: (1) kurangi byte bitmap (lihat receiptQr.ts &
-// receiptBrand.ts) dan (2) percepat aliran data. Untuk (2), ukuran potongan
-// & jeda sekarang BISA DISETEL tanpa ubah kode, karena MTU tiap printer/HP/
-// browser berbeda dan tidak bisa dibaca dari Web Bluetooth. Setel lewat
-// Console browser (F12) di halaman kasir, lalu coba cetak:
-//   localStorage.setItem("epos_ble_chunk", "100")  // 20 (aman) -> 60 -> 100 -> 182
-//   localStorage.setItem("epos_ble_delay", "5")    // ms antar potongan, 0-100
-// Naikkan chunk SATU TINGKAT per tes. Kalau kertas jalan sedikit lalu berhenti,
-// atau muncul karakter acak, berarti terlalu besar: kembalikan ke tingkat
-// sebelumnya. Reset: localStorage.removeItem("epos_ble_chunk").
+// Potongan kirim ke printer BLE. Printer murah sering punya MTU 20 byte, dan potongan yang lebih
+// besar dipotong diam-diam oleh stack Bluetooth. Ukuran potongan dan jeda bisa disetel lewat
+// localStorage (epos_ble_chunk, epos_ble_delay) karena MTU tiap perangkat berbeda.
+// Naikkan chunk satu tingkat per tes (20 -> 60 -> 100 -> 182). Kalau kertas berhenti atau muncul
+// karakter acak, kembalikan ke tingkat sebelumnya. Reset: localStorage.removeItem("epos_ble_chunk").
 const BLE_DEFAULT_CHUNK_SIZE = 20;
 const BLE_DEFAULT_CHUNK_DELAY_MS = 5;
 
@@ -834,7 +739,7 @@ export function disconnectBluetoothPrinter(device: MinimalBluetoothDevice): void
   }
 }
 
-// ── USB ───────────────────────────────────────────────────────────────────
+// USB.
 
 /** Buka dialog pilih perangkat USB bawaan browser ("cari printer"). */
 export async function requestUsbPrinter(): Promise<MinimalUsbDevice> {
@@ -844,8 +749,7 @@ export async function requestUsbPrinter(): Promise<MinimalUsbDevice> {
       "Browser ini tidak mendukung WebUSB. Gunakan Chrome/Edge terbaru di desktop.",
     );
   }
-  // filters: [] — sengaja tidak difilter by vendor/class, supaya semua
-  // printer USB (yang class/driver-nya beragam antar merek) tetap kelihatan.
+  // filters kosong: semua printer USB tetap terlihat, karena class dan driver tiap merek berbeda.
   return usb.requestDevice({ filters: [] });
 }
 

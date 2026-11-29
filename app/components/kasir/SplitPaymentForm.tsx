@@ -64,7 +64,7 @@ export default function SplitPaymentForm({
           </span>
         </label>
         <div
-          className={`grid gap-2 ${availableMethods.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}
+          className={`grid gap-2 ${availableMethods.length === 2 ? "grid-cols-2" : availableMethods.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}
         >
           {availableMethods.map(({ value, label, icon: Icon }) => {
             const on = splitOn[value];

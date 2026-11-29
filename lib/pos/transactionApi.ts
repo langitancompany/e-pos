@@ -6,7 +6,9 @@ const supabase = createClient();
 // ── PERUBAHAN (migration 034) ── Metode pembayaran disederhanakan jadi 3:
 // CASH = Tunai, DIGITAL = pembayaran digital (lewat Midtrans, lihat lib/midtrans/),
 // TEMPO = Piutang (label di UI "Piutang", value di database tetap TEMPO).
-export type PaymentMethod = "CASH" | "DIGITAL" | "TEMPO";
+// ── TAMBAHAN (migration 057) ── TRANSFER = QRIS statis / transfer bank yang
+// dicek manual oleh kasir (di luar Midtrans). Tidak masuk hitungan kas laci.
+export type PaymentMethod = "CASH" | "DIGITAL" | "TRANSFER" | "TEMPO";
 
 // ── TAMBAHAN (021, T-11 bagian 2) ── Satu baris pembayaran untuk split payment.
 // Bentuk ini SAMA dengan elemen `p_payments` di RPC create_transaction (migration
@@ -699,6 +701,8 @@ export interface ReturnTransactionResult {
   /** ── TAMBAHAN (037) ── Rincian refund. Server lama -> 0. */
   refund_cash: number;
   refund_digital: number;
+  /** ── TAMBAHAN (057) ── Refund porsi QRIS/Transfer, dikembalikan manual ke rekening. */
+  refund_transfer: number;
   /** Bagian dari bagian piutang (TEMPO) yang TIDAK tercatat sebagai kas/digital. */
   refund_not_recorded: number;
   /** ── TAMBAHAN (039) ── Poin yang dicabut / dikembalikan ke pelanggan. */
@@ -742,6 +746,7 @@ export async function returnTransaction(
     refund_amount: Number(data.refund_amount ?? 0),
     refund_cash: Number(data.refund_cash ?? 0),
     refund_digital: Number(data.refund_digital ?? 0),
+    refund_transfer: Number(data.refund_transfer ?? 0),
     refund_not_recorded: Number(data.refund_not_recorded ?? 0),
     points_reversed: Number(data.points_reversed ?? 0),
     points_returned: Number(data.points_returned ?? 0),

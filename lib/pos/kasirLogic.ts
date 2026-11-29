@@ -15,6 +15,7 @@ import type { PaymentMethod, SplitPaymentLine } from "./transactionApi";
 export const SPLIT_METHOD_LABELS: Record<PaymentMethod, string> = {
   CASH: "Tunai",
   DIGITAL: "Digital",
+  TRANSFER: "QRIS/Transfer",
   TEMPO: "Piutang",
 };
 

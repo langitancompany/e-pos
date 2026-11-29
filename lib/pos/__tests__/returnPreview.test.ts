@@ -13,7 +13,7 @@ describe("estimateReturn", () => {
       payments: [{ method: "CASH", amount: 20_000 }],
       previouslyRefunded: 0,
     });
-    expect(r).toEqual({ refundTotal: 10_000, cash: 10_000, digital: 0, unrecorded: 0 });
+    expect(r).toEqual({ refundTotal: 10_000, cash: 10_000, digital: 0, transfer: 0, unrecorded: 0 });
   });
 
   it("memperhitungkan diskon transaksi secara proporsional", () => {
@@ -40,7 +40,38 @@ describe("estimateReturn", () => {
       ],
       previouslyRefunded: 0,
     });
-    expect(r).toEqual({ refundTotal: 20_000, cash: 10_000, digital: 10_000, unrecorded: 0 });
+    expect(r).toEqual({ refundTotal: 20_000, cash: 10_000, digital: 10_000, transfer: 0, unrecorded: 0 });
+  });
+
+  it("porsi QRIS/Transfer dicatat terpisah dari tunai", () => {
+    const r = estimateReturn({
+      items: [item("a", 1, 40_000)],
+      qtyById: { a: 1 },
+      saleSubtotal: 40_000,
+      saleTotal: 40_000,
+      payments: [
+        { method: "CASH", amount: 10_000 },
+        { method: "TRANSFER", amount: 30_000 },
+      ],
+      previouslyRefunded: 0,
+    });
+    expect(r).toEqual({ refundTotal: 40_000, cash: 10_000, digital: 0, transfer: 30_000, unrecorded: 0 });
+  });
+
+  it("pembulatan porsi transfer tidak membuat jumlah bagian melebihi refund", () => {
+    const r = estimateReturn({
+      items: [item("a", 2, 6)],
+      qtyById: { a: 1 },
+      saleSubtotal: 6,
+      saleTotal: 6,
+      payments: [
+        { method: "CASH", amount: 3 },
+        { method: "TRANSFER", amount: 3 },
+      ],
+      previouslyRefunded: 0,
+    });
+    expect(r.cash + r.transfer).toBe(3);
+    expect(r.unrecorded).toBe(0);
   });
 
   it("bagian piutang (TEMPO) masuk 'unrecorded'", () => {
@@ -55,7 +86,7 @@ describe("estimateReturn", () => {
       ],
       previouslyRefunded: 0,
     });
-    expect(r).toEqual({ refundTotal: 20_000, cash: 10_000, digital: 0, unrecorded: 10_000 });
+    expect(r).toEqual({ refundTotal: 20_000, cash: 10_000, digital: 0, transfer: 0, unrecorded: 10_000 });
   });
 
   it("total semua retur tidak boleh melebihi total transaksi", () => {
@@ -91,7 +122,7 @@ describe("estimateReturn", () => {
       payments: [],
       previouslyRefunded: 0,
     });
-    expect(r).toEqual({ refundTotal: 10_000, cash: 0, digital: 0, unrecorded: 10_000 });
+    expect(r).toEqual({ refundTotal: 10_000, cash: 0, digital: 0, transfer: 0, unrecorded: 10_000 });
   });
 
   it("saleSubtotal 0 tidak menyebabkan pembagian dengan nol", () => {
@@ -120,11 +151,24 @@ describe("summarizeReturns", () => {
       },
       { refundAmount: 5_000, payments: [] },
     ]);
-    expect(s).toEqual({ refundTotal: 15_000, cash: 6_000, digital: 4_000, unrecorded: 5_000 });
+    expect(s).toEqual({ refundTotal: 15_000, cash: 6_000, digital: 4_000, transfer: 0, unrecorded: 5_000 });
+  });
+
+  it("refund QRIS/Transfer dijumlah terpisah", () => {
+    const s = summarizeReturns([
+      {
+        refundAmount: 40_000,
+        payments: [
+          { method: "CASH", amount: -10_000 },
+          { method: "TRANSFER", amount: -30_000 },
+        ],
+      },
+    ]);
+    expect(s).toEqual({ refundTotal: 40_000, cash: 10_000, digital: 0, transfer: 30_000, unrecorded: 0 });
   });
 
   it("daftar kosong menghasilkan nol semua", () => {
-    expect(summarizeReturns([])).toEqual({ refundTotal: 0, cash: 0, digital: 0, unrecorded: 0 });
+    expect(summarizeReturns([])).toEqual({ refundTotal: 0, cash: 0, digital: 0, transfer: 0, unrecorded: 0 });
   });
 
   it("unrecorded tidak pernah negatif", () => {

@@ -1,22 +1,12 @@
 "use client";
 
-// ── KOREKSI ── Sebelumnya sidebar menyatu langsung di app/page.tsx. Dipisah ke sini
-// supaya konsisten dengan pola app lain di ekosistem Langitan.co (mis.
-// monitoring-produksi) yang selalu punya komponen Sidebar sendiri — page.tsx cukup
-// jadi "shell" yang menyimpan state menu aktif & merender modul yang dipilih.
-//
-// Komponen ini sengaja "dumb" (controlled dari luar): tidak punya state sendiri,
-// cuma menerima `activeMenu` + `onMenuChange`. Kalau nanti mau ditambah menu baru
-// (Stok & Opname, Laporan, dst. sesuai PRD §4.1), cukup tambah entri di MENU_GROUPS
-// di bawah — tidak perlu sentuh page.tsx sama sekali.
+// Sidebar hanya berisi menu. Komponen ini dikontrol dari luar lewat activeMenu dan onMenuChange,
+// tanpa state menu sendiri. Menu baru cukup ditambahkan ke MENU_GROUPS.
 
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
-  // ── PERUBAHAN (Kasir full-screen) ── ShoppingCart tidak lagi dipakai di
-  // sini (menu "kasir" dihapus dari MENU_GROUPS, lihat catatan di atas) —
-  // tapi ikon yang sama masih dipakai Header.tsx & DashboardModule.tsx untuk
-  // tombol "Buka Kasir" yang baru.
+  // ShoppingCart tidak dipakai di sini lagi. Tombol Buka Kasir di Header dan Dashboard memakainya.
   ReceiptText,
   Package,
   Users,
@@ -41,21 +31,7 @@ export interface SidebarMenuItem {
   key: string;
   label: string;
   icon: LucideIcon;
-  /**
-   * ── REVISI (migration 028/030, "sistem role dinamis") ── Sebelumnya field
-   * ini `roles?: UserRole[]` (daftar nama role tetap admin/supervisor/kasir/
-   * qc, dicocokkan ke `user.role` string tunggal). Role sekarang data bebas
-   * (tabel `roles`), bukan lagi 4 pilihan pasti, jadi menu TIDAK BISA lagi
-   * digate per nama role — diganti daftar permission_key dari katalog
-   * `permissions` (lihat migration 028, sama persis dipakai tab Pengaturan >
-   * Role buat checklist). Menu tampil kalau user punya SALAH SATU (OR) dari
-   * permission_key di sini — array biasanya cuma 1 key (mis. `["stok"]`),
-   * kecuali menu "Pengaturan" yang tampil asal user punya minimal satu dari
-   * 3 permission tab-nya. Kosongkan (undefined) untuk menu yang boleh
-   * dilihat SEMUA role aktif (dashboard/kasir/produk/riwayat/kas_shift —
-   * semuanya minimal "view" di PRD §5, dan tidak ada baris permission
-   * khususnya di katalog).
-   */
+  /** Permission yang boleh melihat menu (salah satu). Kosong berarti semua role aktif boleh melihat. */
   permissions?: string[];
 }
 
@@ -64,21 +40,9 @@ export interface SidebarMenuGroup {
   items: SidebarMenuItem[];
 }
 
-// Struktur grup mengikuti PRD §4.1 (UTAMA / ALAT KASIR / ...). Menu yang belum
-// dibangun (Stok Menipis, Laporan, Nota/Struk mandiri, dst.) belum dimasukkan ke
-// sini — tambahkan begitu modulnya sudah ada, jangan render menu ke modul kosong.
-// ── TAMBAHAN (header/topbar) ── Sekarang di-`export` (sebelumnya modul-privat
-// ke file ini) supaya Header.tsx bisa mengambil judul + ikon menu aktif dari
-// SATU sumber yang sama persis dengan Sidebar — tidak ada daftar judul kedua
-// yang harus diupdate manual tiap kali menu baru ditambah di sini.
-// ── PERUBAHAN (Kasir full-screen, tidak lagi di sidebar) ── "Kasir (POS)"
-// SENGAJA dihapus dari MENU_GROUPS. Satu-satunya jalan masuk sekarang tombol
-// "Buka Kasir" di Header.tsx & DashboardModule.tsx (keduanya panggil
-// onNavigate/onOpenKasir("kasir") langsung, tidak lewat Sidebar sama sekali)
-// — begitu activeMenu === "kasir", page.tsx me-render KasirModule TANPA
-// Sidebar/Header ini (full-screen takeover, lihat page.tsx). Kalau menu ini
-// masih ada di sini, drawer sidebar/mobile jadi punya jalan masuk kedua yang
-// tidak konsisten dengan flow itu.
+// Grup mengikuti PRD §4.1. Jangan tambahkan menu untuk modul yang belum ada.
+// Dipakai juga oleh Header.tsx, supaya judul menu selalu sama dengan daftar ini.
+// Kasir tidak ada di daftar ini. Masuknya lewat tombol Buka Kasir di Header dan Dashboard.
 export const MENU_GROUPS: SidebarMenuGroup[] = [
   {
     label: "Utama",
@@ -86,9 +50,7 @@ export const MENU_GROUPS: SidebarMenuGroup[] = [
       { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
       { key: "produk", label: "Produk", icon: Package },
       { key: "riwayat", label: "Riwayat Transaksi", icon: ReceiptText },
-      // ── TAMBAHAN (menu Pelanggan, migration 035) ── Kelola pelanggan:
-      // daftar, riwayat belanja, poin loyalitas, piutang. Tampil kalau role
-      // punya permission "pelanggan" (Pengaturan > Role > Kelola Pelanggan).
+      // Pelanggan: daftar, riwayat belanja, poin, dan piutang. Permission "pelanggan".
       {
         key: "pelanggan",
         label: "Pelanggan",
@@ -100,47 +62,30 @@ export const MENU_GROUPS: SidebarMenuGroup[] = [
   {
     label: "Alat Kasir",
     items: [
-      // ── TAMBAHAN (T-05) ── Menu Stok & Opname. Ditaruh di grup "Alat Kasir"
-      // mengikuti PRD §4.1 (di sana Produk & Stok memang satu grup dengan Kas).
-      // "Produk" sendiri sengaja dibiarkan di grup Utama seperti sebelumnya —
-      // memindahkannya bukan bagian task ini dan bisa membingungkan kasir yang
-      // sudah hafal posisi menu.
-      // permissions: PRD §5 baris `stok` — gate lama admin/supervisor
-      // digeneralisasi jadi permission "stok" (migration 028/030).
+      // Stok & Opname di grup Alat Kasir (PRD §4.1). Permission "stok" (migration 028/030).
       {
         key: "stok",
         label: "Stok & Opname",
         icon: Boxes,
         permissions: ["stok"],
       },
-      // ── TAMBAHAN (migration 044) ── Hadiah & Oleh-oleh: produk toko yang
-      // diberikan ke tamu/Bapak Kiyai. Stok berkurang + tercatat sebagai
-      // beban hadiah (harga modal). Permission modul baru "hadiah".
+      // Hadiah & Oleh-oleh: stok berkurang dan tercatat sebagai beban hadiah. Permission "hadiah".
       {
         key: "hadiah",
         label: "Hadiah & Oleh-oleh",
         icon: Gift,
         permissions: ["hadiah"],
       },
-      // roles: kosong (semua role) — PRD §5 baris `kas_shift` — Kasir "✔ (sendiri)".
+      // Semua role boleh melihat Kas & Shift (PRD §5).
       { key: "kas", label: "Kas & Shift", icon: Wallet },
-      // ── TAMBAHAN (menu Label Barcode) ── Cetak label barcode/QR produk ke
-      // kertas label stiker (Tom & Jerry 103 dst.). Memakai permission
-      // "produk" yang sudah ada (tidak perlu migration baru) — siapa pun
-      // yang boleh membuka menu Produk dengan izin itu boleh mencetak label.
+      // Label Barcode memakai permission "produk". Siapa pun yang boleh membuka Produk boleh mencetak label.
       {
         key: "label-barcode",
         label: "Label Barcode",
         icon: Tags,
         permissions: ["produk"],
       },
-      // ── TAMBAHAN (Layar Promosi) ── Pengelola gambar/video yang diputar di
-      // TV toko lewat halaman publik `/tv`. Fitur di LUAR penomoran T-xx PRD
-      // (lihat PROGRESS.md sesi #20). admin+supervisor — sama dengan
-      // keputusan Sampah/Log Aktivitas/Pengaturan, dan sejalan dengan RLS
-      // tabel `promo_media` (migration 026). Layar blokir di dalam
-      // PromoModule.tsx TETAP ada (defense in depth, sama alasannya dengan
-      // grup Laporan/Lainnya di bawah).
+      // Layar Promosi: admin dan supervisor, sejalan dengan RLS promo_media (migration 026).
       {
         key: "promo",
         label: "Layar Promosi",
@@ -162,17 +107,7 @@ export const MENU_GROUPS: SidebarMenuGroup[] = [
     ],
   },
   {
-    // ── TAMBAHAN (T-08) ── Grup terpisah dari "Alat Kasir" secara sengaja —
-    // Laporan diasumsikan khusus admin/supervisor (lihat catatan ASUMSI di
-    // LaporanModule.tsx & hooks/useReports.ts), beda konteks dari alat kerja
-    // harian kasir.
-    //
-    // ── PERUBAHAN (T-10) ── `roles` sekarang benar-benar diterapkan (lihat
-    // fungsi filter di komponen bawah) — sebelumnya menu ini tampil ke semua
-    // role dan cuma ditahan layar blokir di dalam LaporanModule.tsx. Layar
-    // blokir itu TETAP ada, sengaja tidak dihapus (defense in depth — kalau
-    // suatu saat filter di sini ke-skip karena bug, LaporanModule.tsx sendiri
-    // tetap menolak).
+    // Laporan dibatasi permission "laporan". Grupnya dipisah dari Alat Kasir karena konteksnya beda.
     label: "Laporan",
     items: [
       {
@@ -184,19 +119,7 @@ export const MENU_GROUPS: SidebarMenuGroup[] = [
     ],
   },
   {
-    // ── TAMBAHAN (T-09) ── Grup "Lainnya" sesuai penamaan persis di PRD §4.1
-    // & §298 (bukan "Administrasi"/dsb.). "Log Aktivitas" ditambahkan
-    // menyusul setelah LogAktivitasModule.tsx jadi (lihat komentar header
-    // file: jangan render menu ke modul kosong — sebelumnya cuma "Sampah").
-    //
-    // Kedua menu di grup ini admin+supervisor (bukan admin-only seperti PRD
-    // §5 asli — keputusan sadar pemilik project, migration 015; lihat
-    // komentar header migration itu).
-    //
-    // ── PERUBAHAN (T-10) ── `roles` di bawah sekarang benar-benar diterapkan
-    // (sebelumnya cuma catatan komentar, menu tampil ke semua role). Layar
-    // blokir di SampahModule.tsx/LogAktivitasModule.tsx TETAP ada (defense
-    // in depth, sama alasannya dengan grup "Laporan" di atas).
+    // Grup Lainnya: Sampah dan Log Aktivitas, admin dan supervisor (migration 015).
     label: "Lainnya",
     items: [
       {
@@ -214,28 +137,12 @@ export const MENU_GROUPS: SidebarMenuGroup[] = [
     ],
   },
   {
-    // ── TAMBAHAN (T-10) ── Grup baru "Administrasi", khusus menu
-    // "Pengaturan". Sengaja dipisah dari grup "Lainnya" (bukan ditumpuk
-    // dengan Sampah/Log Aktivitas) walau sama-sama admin+supervisor — PRD
-    // §4.1 memang menyebut "Pengaturan Admin" terpisah dari grup "LAINNYA"
-    // (baris "Pengaturan Admin — user, role, permission, ..." ditulis
-    // sebagai section sendiri di diagram §4.1, bukan di bawah "Sampah/Log
-    // Aktivitas").
+    // Grup Administrasi khusus Pengaturan, sesuai PRD §4.1.
     //
-    // ── REVISI (migration 028/030) ── Riwayat lama: `roles` semula
-    // `["admin"]`, lalu migration 018 melonggarkan ke `["admin",
-    // "supervisor"]` (keputusan sadar pemilik project, lihat header
-    // `018_pengaturan_supervisor_access.sql`). Sejak migration 028 role
-    // sudah dinamis, jadi gate ini digeneralisasi ke permission: menu
-    // tampil kalau user punya SALAH SATU dari 2 permission tab Pengaturan
-    // (Toko/Admin; tab Role dihapus di migration 038) — sama persis dengan
-    // gate `canAccessSettings` di PengaturanModule.tsx, supaya user yang
-    // cuma dikasih satu tab pun tetap melihat menunya.
+    // Pengaturan tampil kalau user punya salah satu permission tab-nya, sama dengan canAccessSettings.
     label: "Administrasi",
     items: [
-      // ── TAMBAHAN (migration 048) ── Kelola outlet/cabang: profil, pajak &
-      // poin, format struk per outlet. Memakai permission `pengaturan_toko`
-      // (sama dengan kartu cabang yang dulu ada di Pengaturan > Toko & Struk).
+      // Kelola outlet. Permission "pengaturan_toko" (migration 048).
       {
         key: "outlet",
         label: "Outlet",
@@ -252,25 +159,7 @@ export const MENU_GROUPS: SidebarMenuGroup[] = [
   },
 ];
 
-/**
- * ── REVISI (migration 028/030) ── Saring MENU_GROUPS sesuai permission user
- * aktif (sebelumnya sesuai `role` string tunggal dicocokkan ke daftar nama
- * role tetap — lihat riwayat lengkap di komentar `SidebarMenuItem.permissions`
- * di atas). Item tanpa `permissions` (undefined) lolos untuk user manapun.
- * Item DENGAN `permissions` lolos kalau user punya SALAH SATU (OR) dari
- * permission_key di daftar itu — cukup satu match, bukan harus semua
- * (dipakai menu "Pengaturan" yang bisa tampil dari 3 permission berbeda).
- * Grup yang jadi kosong setelah disaring (semua itemnya tersaring) TIDAK
- * dirender sama sekali — supaya tidak ada judul grup menggantung tanpa isi.
- *
- * `user` boleh `null` (auth masih loading / belum login) — dalam kondisi itu
- * `hasPermission` selalu false, jadi semua item yang PUNYA `permissions`
- * ikut disembunyikan dulu (default paling aman), baru muncul begitu profil
- * user selesai dimuat. Ini sengaja, supaya tidak ada "kedipan" menu sensitif
- * tampil sebentar lalu hilang saat auth masih resolve (pola yang sama
- * seperti kehati-hatian anti-blink di modul lain, lihat catatan blink
- * LaporanModule.tsx/SampahModule.tsx di PROGRESS.md).
- */
+/** Saring MENU_GROUPS sesuai permission user. Item tanpa permissions selalu tampil. Grup yang kosong setelah disaring tidak dirender. Saat user null, item ber-permission disembunyikan dulu agar menu tidak berkedip. */
 function filterMenuGroups(groups: SidebarMenuGroup[], user: AuthUser | null) {
   return groups
     .map((group) => ({
@@ -284,30 +173,13 @@ function filterMenuGroups(groups: SidebarMenuGroup[], user: AuthUser | null) {
     .filter((group) => group.items.length > 0);
 }
 
-// ── PERUBAHAN (rapikan header & sidebar) ── Sidebar sekarang HANYA berisi menu.
-// Tombol tema pindah ke Header.tsx; identitas user + tombol Keluar pindah ke
-// UserMenu.tsx (dipakai Header). Tidak ada tombol ciutkan sidebar.
+// Tombol tema pindah ke Header. Identitas user dan tombol Keluar ada di UserMenu.
 
 interface SidebarProps {
   activeMenu: string;
   onMenuChange: (menu: string) => void;
-  // ── TAMBAHAN (Kasir: "Menu" membuka sidebar sebagai drawer) ── Dulu tombol
-  // "Menu" di KasirTopBar cuma NAVIGASI balik ke Dashboard (Sidebar sendiri
-  // tidak pernah dirender sama sekali selagi Kasir full-screen, lihat
-  // page.tsx). Sekarang: Sidebar TETAP dirender (tersembunyi off-canvas) saat
-  // Kasir full-screen, dan "Menu" di Kasir MEMBUKA-nya sebagai drawer di atas
-  // layar Kasir — persis seperti drawer mobile yang sudah ada di sini
-  // (`mobileOpen`/hamburger di bawah), cuma sumber "buka/tutup"-nya sekarang
-  // BISA datang dari luar (Kasir), bukan cuma hamburger internal.
-  //
-  // Kedua prop ini opsional & SEPASANG — kalau diberikan, drawer jadi
-  // "controlled" (state betul-betul dipegang page.tsx, bukan Sidebar), DAN
-  // hamburger bawaan Sidebar disembunyikan (karena kasir sudah punya tombol
-  // "Menu" sendiri di KasirTopBar — dua pemicu buka/tutup akan membingungkan)
-  // DAN pembatasan "drawer cuma di bawah breakpoint md" dilepas, supaya
-  // tetap jadi overlay drawer walau dibuka dari mode PC (desktop). Kalau
-  // TIDAK diberikan (dipakai dari page.tsx di luar Kasir, seperti biasa),
-  // semua perilaku lama (hamburger sendiri, drawer mobile-only) apa adanya.
+  // Dipakai saat Kasir full-screen. Kalau kedua prop diberikan, drawer dikendalikan dari luar
+  // dan hamburger bawaan disembunyikan, supaya tidak ada dua pemicu buka-tutup.
   forceOpen?: boolean;
   onForceOpenChange?: (open: boolean) => void;
 }
@@ -318,28 +190,13 @@ export default function Sidebar({
   forceOpen,
   onForceOpenChange,
 }: SidebarProps) {
-  // ── TAMBAHAN (T-10) ── Sidebar sengaja tetap "dumb" untuk activeMenu/
-  // onMenuChange (dikontrol dari page.tsx seperti sebelumnya), tapi butuh
-  // tahu role sendiri untuk menyaring menu — dipanggil langsung di sini
-  // (bukan lewat prop baru dari page.tsx) supaya page.tsx tidak perlu
-  // berubah sama sekali, konsisten dengan komentar header file ini
-  // ("tidak perlu sentuh page.tsx sama sekali" untuk urusan menu).
+  // Sidebar hanya menerima activeMenu dan onMenuChange. Role dibaca langsung di sini, jadi page.tsx tidak perlu berubah.
   const { user } = useAuth();
   const visibleGroups = filterMenuGroups(MENU_GROUPS, user);
 
-  // ── TAMBAHAN (responsif) ── Di bawah breakpoint `md` (tablet portrait &
-  // HP), sidebar sebelumnya `hidden` total — tidak ada cara buka menu sama
-  // sekali di perangkat itu. Sekarang jadi drawer off-canvas: tersembunyi di
-  // luar layar (`-translate-x-full`) sampai `mobileOpen` true, dibuka lewat
-  // tombol hamburger mengambang (di bawah) dan ditutup lewat tombol X di
-  // header drawer, klik overlay gelap, atau otomatis begitu satu menu
-  // dipilih. Di `md` ke atas, drawer ini balik jadi sidebar statis seperti
-  // semula (lihat className `<aside>` — `md:translate-x-0 md:static`
-  // menimpa state ini, jadi `mobileOpen` tidak berpengaruh sama sekali di
-  // desktop/tablet landscape besar).
+  // Di bawah breakpoint md, sidebar menjadi drawer off-canvas. Di md ke atas tampil statis.
   const [mobileOpenState, setMobileOpenState] = useState(false);
-  // "controlled" kalau page.tsx mengirim forceOpen (kasus Kasir); kalau
-  // tidak, jatuh balik ke state internal seperti sebelumnya.
+  // Kalau forceOpen dari page.tsx dikirim, drawer mengikuti nilai itu.
   const isControlled = forceOpen !== undefined;
   const mobileOpen = isControlled ? forceOpen : mobileOpenState;
   const setMobileOpen = (open: boolean) => {
@@ -347,9 +204,7 @@ export default function Sidebar({
     else setMobileOpenState(open);
   };
 
-  // Kunci scroll body selagi drawer terbuka di mobile, supaya konten di
-  // belakang overlay tidak ikut ter-scroll (pola standar untuk off-canvas
-  // drawer). Dibersihkan lagi begitu drawer ditutup / komponen unmount.
+  // Kunci scroll body selagi drawer terbuka di mobile.
   useEffect(() => {
     if (!mobileOpen) return;
     const previousOverflow = document.body.style.overflow;
@@ -359,10 +214,7 @@ export default function Sidebar({
     };
   }, [mobileOpen]);
 
-  // Bungkus onMenuChange: selain memanggil handler asli dari page.tsx, juga
-  // tutup drawer di mobile begitu satu menu dipilih — supaya kasir tidak
-  // perlu tap X manual tiap habis pindah menu. Tidak berdampak apa-apa di
-  // desktop (mobileOpen memang tidak pernah true di sana).
+  // Tutup drawer otomatis setelah menu dipilih di mobile.
   function handleMenuSelect(key: string) {
     onMenuChange(key);
     setMobileOpen(false);
@@ -370,16 +222,8 @@ export default function Sidebar({
 
   return (
     <>
-      {/* ── TAMBAHAN (responsif) ── Tombol hamburger, hanya tampil di bawah
-          `md` (mobile/tablet portrait) dan hanya saat drawer TERTUTUP —
-          begitu drawer terbuka, tombol tutup (X) di header drawer mengambil
-          alih perannya supaya tidak ada dua tombol toggle tumpang tindih. */}
-      {/* ── TAMBAHAN (responsif) ── Tombol hamburger bawaan Sidebar — hanya
-          tampil di bawah `md` (mobile/tablet portrait) DAN cuma kalau drawer
-          ini TIDAK "controlled" dari luar. Saat dipakai dari Kasir
-          (`forceOpen` diberikan), Kasir punya tombol "Menu" sendiri di
-          KasirTopBar yang mengambil alih peran ini — dua tombol buka akan
-          membingungkan. */}
+      {/* Tombol hamburger untuk membuka drawer di mobile. */}
+      {/* Tombol hamburger bawaan, hanya tampil kalau drawer tidak dikendalikan dari luar. */}
       {!mobileOpen && !isControlled && (
         <button
           type="button"
@@ -391,13 +235,7 @@ export default function Sidebar({
         </button>
       )}
 
-      {/* ── TAMBAHAN (responsif) ── Overlay gelap di belakang drawer, hanya
-          dirender (dan hanya menutup akses klik ke konten di baliknya)
-          selagi drawer terbuka. `md:hidden` memastikan ini tidak pernah
-          muncul di desktop/tablet besar SAAT TIDAK controlled — begitu
-          `isControlled` true (dibuka dari Kasir mode PC), overlay ini SENGAJA
-          tetap tampil di layar besar juga, karena itu justru yang diminta:
-          sidebar sebagai drawer di atas layar Kasir, bukan sidebar statis. */}
+        {/* Overlay gelap di belakang drawer. */}
       {mobileOpen && (
         <div
           onClick={() => setMobileOpen(false)}
@@ -413,11 +251,7 @@ export default function Sidebar({
             : "md:static md:z-auto md:w-64 md:translate-x-0 md:transition-none"
         } ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
-        {/* ── PERUBAHAN (rapikan header & sidebar) ── Blok judul sekarang teks
-            saja (logo dihapus) dan ditaruh di luar area scroll supaya tetap
-            terlihat saat daftar menu di-scroll. Tinggi `h-17` WAJIB sama
-            dengan Header.tsx supaya garis bawah keduanya lurus — ubah
-            keduanya bersamaan. */}
+        {/* Judul sidebar: teks saja. */}
         <div className="flex h-17 shrink-0 items-center justify-between border-b border-zinc-200 px-5 dark:border-zinc-800">
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold leading-tight tracking-tight text-zinc-900 dark:text-zinc-100">
@@ -427,12 +261,7 @@ export default function Sidebar({
               Kasir Langitan.co
             </p>
           </div>
-          {/* ── TAMBAHAN (responsif) ── Tombol tutup drawer. Biasanya cuma
-              tampil di mobile/tablet portrait (`md:hidden`) karena di
-              desktop sidebar memang selalu terbuka & statis — TAPI saat
-              `isControlled` (dibuka dari Kasir), sidebar SELALU dalam mode
-              drawer walau di layar besar, jadi tombol tutup ini juga harus
-              selalu tampil di situ. */}
+          {/* Tombol tutup drawer (mobile). */}
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
@@ -457,11 +286,7 @@ export default function Sidebar({
                     key={key}
                     onClick={() => handleMenuSelect(key)}
                     className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 ${
-                      // ── PERUBAHAN (theme-guide.md §6.6) ── Item aktif sebelumnya
-                      // `bg-zinc-100 text-lco-teal` (netral + aksen) — panduan tema
-                      // resmi §6.6 minta item aktif pakai wash brand-nya sendiri
-                      // (green di light mode, teal di dark mode) + font-semibold,
-                      // bukan background abu-abu netral.
+                      // Item aktif memakai warna brand dan font semibold (theme-guide §6.6).
                       activeMenu === key
                         ? "bg-lco-green/10 font-semibold text-lco-green dark:bg-lco-teal/15 dark:text-lco-teal"
                         : "font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"

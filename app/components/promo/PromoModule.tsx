@@ -1,45 +1,16 @@
 "use client";
 
-// app/components/promo/PromoModule.tsx
-// ── KOREKSI ── Direvisi total (langkah 4, menggantikan rencana lama
-// PROGRESS.md sesi #20 yang cuma satu playlist global untuk semua TV).
-// Sekarang dua tingkat:
-//   1. Daftar TV (`ScreenListView`, dirender langsung di bawah) — tambah/
-//      ubah nama/aktif-nonaktif/hapus TV, tiap baris ada link + kode QR
-//      sendiri (`ScreenLinkModal`/`ScreenQrCode`). Data dari
-//      `hooks/usePromoScreens.ts` (langkah 2).
-//   2. Kelola media SATU TV (`ScreenMediaManager`) — dibuka dengan klik
-//      salah satu TV. Isinya hampir seluruhnya kode lama sesi #20 (upload,
-//      urutan, aktif/nonaktif, hapus media), cuma sekarang discope ke
-//      `screen.id` lewat `usePromoMedia(screen.id)` (langkah 3). Dirender
-//      dengan `key={screen.id}` supaya berpindah TV = remount bersih
-//      (lihat catatan `usePromoMedia` soal ini).
+// Layar Promosi dengan dua tingkat. Daftar TV (tingkat 1) ada di file ini. Kelola media
+// satu TV (tingkat 2) ada di ScreenMediaManager.tsx, dibuka dengan klik salah satu TV.
 //
-// Gate akses SAMA seperti sebelumnya: pola gate SAMA dengan
-// PengaturanModule.tsx (cabang isAuthLoading dulu, baru !canAccess,
-// keduanya SETELAH semua hook dipanggil sesuai Rules of Hooks).
+// Gate akses sama dengan PengaturanModule.tsx: cek isAuthLoading dulu, lalu !canAccess,
+// keduanya setelah semua hook dipanggil.
 //
-// ── Dependency baru: `qrcode` (+ `@types/qrcode`) ──
-// Menyimpang dari Aturan Main §18.8 ("jangan tambah dependency tanpa
-// alasan di PRD") — tapi wajar di sini: seluruh fitur TV memang di luar
-// PRD, dan `html5-qrcode` yang sudah ada di package.json itu library untuk
-// MEMBACA QR (kamera), bukan MEMBUATNYA. Sudah dicoba `npm install` +
-// `npm run build` sesi ini dan hijau (lihat PROGRESS.md).
+// Dependency `qrcode` (dan @types/qrcode) dipakai untuk membuat QR di browser.
+// html5-qrcode hanya bisa membaca QR, jadi tidak bisa dipakai untuk membuatnya.
 //
-// Wiring menu (Sidebar.tsx + page.tsx) TIDAK berubah dari sesi #20 — menu
-// "Layar Promosi" tetap merender komponen default export file ini, cuma
-// sekarang isinya dua tingkat seperti di atas.
-//
-// ── PEMECAHAN FILE ── Sebelumnya semua komponen di bawah ada di SATU file
-// ini (±1.475 baris). Sekarang tiap komponen punya file sendiri di folder
-// ini; file ini cuma berisi gate akses + daftar TV (tingkat 1):
-//   promoUtils.ts          helper tampilan (ukuran file, tanggal, label)
-//   ScreenQrCode.tsx       kode QR (dibuat di browser)
-//   ScreenLinkModal.tsx    modal link + QR besar
-//   ScreenFormModal.tsx    modal tambah / ubah nama TV
-//   MediaFormModal.tsx     modal tambah / ubah media
-//   ScreenMediaManager.tsx tingkat 2: kelola media satu TV
-// Isi tiap komponen dipindah apa adanya, tanpa perubahan logika.
+// Komponen lain di folder ini: promoUtils.ts, ScreenQrCode.tsx, ScreenLinkModal.tsx,
+// ScreenFormModal.tsx, MediaFormModal.tsx.
 
 import { useState } from "react";
 import {
@@ -73,12 +44,10 @@ import ScreenLinkModal from "./ScreenLinkModal";
 import ScreenFormModal, { type ScreenFormTarget } from "./ScreenFormModal";
 import ScreenMediaManager from "./ScreenMediaManager";
 
-// ── Tingkat 1 + gate: daftar TV ──────────────────────────────────────────
 
 export default function PromoModule() {
   const { user, isLoading: isAuthLoading } = useAuth();
-  // ── REVISI (migration 028/030) ── `user?.role` (string admin/supervisor)
-  // sudah dihapus, diganti permission dinamis "promo".
+  // Izin dinamis "promo" (migration 028/030), bukan role string.
   const canManage = hasPermission(user, "promo");
 
   const {
@@ -162,10 +131,8 @@ export default function PromoModule() {
     );
   }
 
-  // Sesuai Rules of Hooks: semua hook di atas SELALU dipanggil dulu, baru
-  // di sini boleh render kondisional. `key={selectedScreen.id}` supaya
-  // ganti TV = remount ScreenMediaManager bersih (lihat catatan
-  // `usePromoMedia` soal ini di hooks/usePromoMedia.ts).
+  // Semua hook dipanggil dulu (Rules of Hooks) sebelum render kondisional.
+  // key={selectedScreen.id} membuat ScreenMediaManager di-remount saat ganti TV.
   if (selectedScreen) {
     return (
       <ScreenMediaManager
@@ -180,16 +147,6 @@ export default function PromoModule() {
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 dark:bg-zinc-950 md:p-6">
       {toastElement}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-            Layar Promosi
-          </h2>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            TV yang menampilkan promosi toko — tiap TV punya link akses dan
-            daftar media sendiri.
-          </p>
-        </div>
-
         <Button
           type="button"
           onClick={() => {

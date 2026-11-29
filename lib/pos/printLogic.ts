@@ -1,17 +1,8 @@
-// ── KOREKSI ── Digeneralisasi supaya bisa dipakai untuk 2 skenario:
-// 1. Cetak struk langsung setelah bayar di layar Kasir (data dari keranjang).
-// 2. Cetak ULANG struk dari Riwayat Transaksi (data dari getTransactionDetail()).
-// Sebelumnya fungsi ini hardcode "Admin Store" sebagai nama kasir dan selalu
-// pakai new Date() sebagai waktu transaksi (salah kalau dipakai untuk cetak ulang
-// transaksi lama). Sekarang semua field itu wajib dikirim oleh pemanggil.
-// Tetap ikuti aturan PRD §16.5: dokumen HTML di iframe tersembunyi, TANPA
-// @media print / print:* di komponen React utama atau globals.css.
-//
-// ── TAMBAHAN (barcode nomor struk) ── printThermalReceipt() sekarang juga
-// mencetak barcode Code128 dari `data.receiptNo` di bagian paling bawah
-// struk — lihat lib/pos/barcode.ts untuk alasan & cara kerjanya. Dipisah
-// jadi modul sendiri (bukan ditulis inline di sini) supaya bisa dipakai
-// ulang kalau nanti nota A6/A5 atau struk digital WA juga perlu barcode.
+// Cetak struk dan nota. Dipakai untuk dua skenario: struk langsung setelah bayar (data dari
+// keranjang) dan cetak ulang dari Riwayat Transaksi (data dari getTransactionDetail()).
+// Kasir, waktu transaksi, dan nomor struk wajib dikirim pemanggil, tidak di-hardcode.
+// Dokumen HTML dicetak lewat iframe tersembunyi. Jangan pakai @media print di komponen React
+// atau globals.css (PRD §16.5). Barcode Code128 nomor struk ada di bagian bawah struk.
 
 import { buildBarcodeSvgSafe } from "./barcode";
 import type { ReceiptBrand } from "./receiptBrand";
@@ -42,13 +33,7 @@ export interface ShiftCloseReceiptData {
 }
 
 export interface ReceiptData {
-  // ── TAMBAHAN ── Sebelum ini, nama toko & footer di-hardcode ("Langitan.co",
-  // "Terima kasih atas kunjungan Anda", dst) di 3 tempat berbeda di file ini,
-  // jadi Pengaturan > Toko (hooks/useSettings.ts: namaToko/alamat/telepon/
-  // footerStruk) TIDAK PERNAH terlihat efeknya di struk/nota/gambar WA. Field
-  // di bawah ini yang menggantikannya — semua opsional (`?`) dengan fallback
-  // di setiap fungsi cetak, supaya pemanggil lama yang belum dioper (kalau
-  // ada) tidak pernah gagal, hanya menampilkan default lama.
+  // Field header toko dari Pengaturan > Toko. Semua opsional, dengan fallback di tiap fungsi cetak.
   /** Dari `settings.namaToko`. Kosong/undefined -> fallback "Langitan.co". */
   storeName?: string;
   /** Dari `settings.alamat`. Kosong/undefined -> baris alamat tidak dicetak. */
@@ -75,35 +60,22 @@ export interface ReceiptData {
   changeAmount: number;
   /** Tampilkan label "STRUK CETAK ULANG" di header (dipakai dari Riwayat Transaksi). */
   isReprint?: boolean;
-  // ── TAMBAHAN (struk Buka Kasir dibedakan dari struk penjualan) ── Jenis
-  // struk. Kosong/"sale" = struk penjualan biasa (perilaku lama, TIDAK berubah).
-  // "shift_open" = struk Buka Kasir (modal awal): layout sendiri — judul besar
-  // "BUKA KASIR", nominal modal awal, kolom paraf — TANPA daftar item,
-  // subtotal/bayar/kembali, dan barcode. Dirender oleh buildShiftOpenHtml()
-  // di bawah (jalur browser) dan buildShiftOpenBytes() di
-  // lib/pos/printerConnection.ts (jalur Bluetooth/USB). Field lain yang wajib
-  // di tipe ini (items, subtotal, total, dst.) tidak dipakai layout ini.
+  // Jenis struk: kosong atau "sale" = struk penjualan. "shift_open" = struk Buka Kasir dengan layout
+  // sendiri, tanpa item, subtotal, dan barcode. Dirender oleh buildShiftOpenHtml().
   kind?: "sale" | "shift_open" | "shift_close";
   /** Modal awal kas — dipakai kind "shift_open" & "shift_close". Kosong -> jatuh ke `total`. */
   openingCash?: number;
-  // ── TAMBAHAN (struk Tutup Sesi Kas) ── Rincian penutupan sesi, dipakai
-  // kind "shift_close". Struk ini dicetak SETELAH sesi tertutup, jadi aman
-  // menampilkan kas seharusnya & selisih (penutupan tetap "buta" sebelum itu).
+  // Rincian penutupan sesi, dipakai kind "shift_close". Dicetak setelah sesi tertutup.
   shiftClose?: ShiftCloseReceiptData;
-  // ── TAMBAHAN (QR promosi) ── Diisi lewat getReceiptPromo(posSettings) di
-  // lib/pos/receiptQr.ts (sudah tervalidasi; kosong kalau promosi mati/link
-  // tidak valid). Hanya dipakai struk penjualan thermal, bukan Buka Kasir.
+  // Diisi dari getReceiptPromo() di receiptQr.ts. Hanya untuk struk penjualan thermal.
   /** Link tujuan QR promosi. Kosong -> QR tidak dicetak. */
   promoUrl?: string;
   /** Teks ajakan di atas QR. Kosong -> "Scan untuk ikuti kami". */
   promoText?: string;
 }
 
-// ── PERUBAHAN (migration 034) ── Metode bayar disederhanakan jadi 3: Tunai
-// (CASH), Digital (DIGITAL), Piutang (TEMPO). Key lama (tunai/transfer/
-// BANK_TRANSFER/QRIS) dipertahankan sebagai fallback label untuk data lama.
-// Kalau diubah di sini, ubah juga PREVIEW_METHOD_LABELS di PaymentModal.tsx
-// (lihat catatan di sana) supaya preview & hasil cetak tetap sama persis.
+// Metode bayar: CASH (Tunai), DIGITAL, dan TEMPO (Piutang). Key lama tetap jadi fallback label.
+// Ubah juga PREVIEW_METHOD_LABELS di PaymentModal.tsx agar preview dan cetak sama.
 const METHOD_LABELS: Record<string, string> = {
   CASH: "Tunai",
   DIGITAL: "Digital",
@@ -114,10 +86,7 @@ const METHOD_LABELS: Record<string, string> = {
   QRIS: "Digital",
 };
 
-// ── PERBAIKAN (auto-print tanpa dialog) ── Di-export supaya bisa dipakai
-// ulang oleh lib/pos/printerConnection.ts (buildReceiptBytes) untuk
-// mencetak struk ke printer Bluetooth/USB lewat ESC/POS mentah, tanpa
-// duplikasi logika format uang/metode pembayaran.
+// Di-export agar printerConnection.ts memakai format uang dan metode bayar yang sama.
 export function formatMethod(method: string): string {
   return METHOD_LABELS[method] ?? method.toUpperCase();
 }
@@ -135,11 +104,8 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-// ── TAMBAHAN (struk Buka Kasir) ── HTML struk Buka Kasir untuk jalur cetak
-// browser (window.print). Sengaja BEDA TOTAL dari struk penjualan supaya
-// tidak tertukar di laci: judul berbingkai tebal, nominal modal awal besar,
-// ada kolom paraf, dan ditutup "BUKAN BUKTI PENJUALAN". Tidak ada barcode
-// (nomor `BUKA-...` bukan nomor transaksi, tidak ada gunanya dipindai).
+// HTML struk Buka Kasir untuk window.print. Sengaja beda dari struk penjualan supaya tidak tertukar.
+// Tanpa barcode, karena nomor BUKA-... bukan nomor transaksi.
 function buildShiftOpenHtml(
   data: ReceiptData,
   dateStr: string,
@@ -223,10 +189,7 @@ function buildShiftOpenHtml(
 }
 
 
-// ── TAMBAHAN (struk Tutup Sesi Kas) ── HTML struk Tutup Sesi untuk jalur cetak
-// browser. Gaya mengikuti struk Buka Kasir, tetapi memuat rincian kas
-// (modal awal, penjualan tunai, refund, kas masuk/keluar, kas seharusnya,
-// uang hitung, selisih) dan kolom paraf.
+// HTML struk Tutup Sesi untuk window.print. Gayanya sama dengan Buka Kasir, ditambah rincian kas.
 function buildShiftCloseHtml(
   data: ReceiptData,
   dateStr: string,
@@ -338,27 +301,14 @@ function buildShiftCloseHtml(
   `;
 }
 
-// ── PERUBAHAN (logo + tulisan merek) ── `brand` (dari loadReceiptBrand() di
-// lib/pos/receiptBrand.ts) opsional: kalau ada, kepala struk = gambar ikon +
-// "Langitan.co" (Inter) menggantikan teks nama toko; kalau null/kosong,
-// tampilan lama (nama toko sebagai teks) dipakai — jadi pemanggil lama aman.
+// Jika brand ada, kepala struk memakai ikon dan tulisan merek. Jika null, nama toko sebagai teks.
 export const printThermalReceipt = (
   data: ReceiptData,
   brand?: ReceiptBrand | null,
   qr?: ReceiptQr | null,
 ) => {
-  // 1. Buat elemen iframe tersembunyi.
-  // ── KOREKSI #2 (bug cetak: dialog print tetap tidak muncul) ── Percobaan
-  // pertama (iframe `position:fixed` ukuran 0x0) TERNYATA masih gagal di
-  // Chrome/macOS tanpa error apa pun — dugaan: Chrome menganggap iframe 0x0
-  // "tidak ada konten untuk dicetak" dan diam-diam melewati dialognya sama
-  // sekali. Sekarang dipindah ke pola yang SUDAH TERBUKTI jalan di file ini
-  // sendiri (lihat `buildShareReceiptElement()` di bawah, dipakai
-  // `generateReceiptImage()`/kirim WA): iframe diberi UKURAN ASLI (sesuai
-  // lebar kertas thermal, bukan 0), lalu diposisikan di LUAR area layar
-  // (`left: -9999px`) — bukan ukuran nol. Masih "tersembunyi" dari mata kasir
-  // (di luar viewport), tapi tetap punya layout/render tree penuh yang
-  // dibutuhkan mesin print Chrome.
+  // Iframe tersembunyi dengan ukuran kertas asli, diletakkan di luar layar (left: -9999px).
+  // Ukuran 0x0 membuat Chrome melewati dialog cetak tanpa pesan error.
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
   iframe.style.top = "0";
@@ -376,8 +326,7 @@ export const printThermalReceipt = (
     return;
   }
 
-  // 2. Format tanggal — pakai waktu transaksi asli kalau ada (penting untuk cetak ulang),
-  // fallback ke waktu sekarang untuk transaksi yang baru saja dibayar.
+  // Pakai waktu transaksi asli bila ada (penting untuk cetak ulang), jika tidak waktu sekarang.
   const dateStr = new Date(data.createdAt ?? Date.now()).toLocaleString(
     "id-ID",
     {
@@ -392,10 +341,8 @@ export const printThermalReceipt = (
   const discount = data.discount ?? 0;
   const tax = data.tax ?? 0;
 
-  // 3. Template HTML murni (tanpa Tailwind) khusus untuk printer thermal 58mm
-  // Menggunakan font monospace bawaan sistem agar rapi
-  // ── PERUBAHAN (struk Buka Kasir) ── Struk Buka Kasir punya template sendiri
-  // (buildShiftOpenHtml); selain itu template penjualan di bawah, TIDAK berubah.
+  // Template HTML murni tanpa Tailwind untuk printer thermal 58mm, dengan font monospace sistem.
+  // Struk Buka Kasir punya template sendiri (buildShiftOpenHtml).
   const htmlContent = data.kind === "shift_open"
     ? buildShiftOpenHtml(data, dateStr, brand)
     : data.kind === "shift_close"
@@ -513,13 +460,11 @@ export const printThermalReceipt = (
     </html>
   `;
 
-  // 4. Tulis ke iframe dan cetak
   iframeDoc.open();
   iframeDoc.write(htmlContent);
   iframeDoc.close();
 
-  // ── TAMBAHAN (logo struk) ── Tunggu gambar kepala struk selesai dimuat
-  // sebelum mencetak (maks. 1,5 detik) supaya logo tidak terlewat di hasil cetak.
+  // Tunggu gambar kepala struk (maks. 1,5 detik) agar logo tidak terlewat saat cetak.
   const imagesReady = Promise.race([
     Promise.all(
       Array.from(iframeDoc.images).map(
@@ -536,10 +481,7 @@ export const printThermalReceipt = (
 
   // Tunggu sebentar agar browser selesai merender HTML, lalu cetak
   void imagesReady.then(() => setTimeout(() => {
-    // ── TAMBAHAN (bug cetak) ── try/catch supaya kalau print() gagal (mis.
-    // WebView Android yang tidak mengimplementasikan window.print() sama
-    // sekali), errornya kelihatan di console — sebelumnya gagal diam-diam,
-    // persis seperti gejala "kedip doang, tidak ada dialog apa pun".
+    // Jika print() gagal (misalnya WebView Android), error tetap terlihat di console.
     try {
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
@@ -553,10 +495,8 @@ export const printThermalReceipt = (
   }, 250));
 };
 
-// ── TAMBAHAN (T-03) ── Fungsi cetak nota A6/A5 untuk dokumen yang lebih awet.
-// Menggunakan iframe tersembunyi yang sama dengan CSS layout berbeda.
+// Nota A6/A5 dengan layout berbeda, memakai iframe tersembunyi yang sama.
 export const printA6Nota = (data: ReceiptData, paperSize: "A6" | "A5" = "A6") => {
-  // ── KOREKSI #2 (bug cetak) ── Sama seperti printThermalReceipt() di atas.
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
   iframe.style.top = "0";
@@ -706,7 +646,7 @@ export const printA6Nota = (data: ReceiptData, paperSize: "A6" | "A5" = "A6") =>
   iframeDoc.close();
 
   setTimeout(() => {
-    // ── TAMBAHAN (bug cetak) ── lihat catatan try/catch di printThermalReceipt().
+    // Sama seperti printThermalReceipt(): error print ditampilkan di console.
     try {
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
@@ -719,13 +659,8 @@ export const printA6Nota = (data: ReceiptData, paperSize: "A6" | "A5" = "A6") =>
   }, 250);
 };
 
-// ── TAMBAHAN (Pengaturan > Printer) ── Halaman tes print untuk printer
-// bertipe koneksi "browser" (printer jaringan/USB biasa yang didaftarkan di
-// level OS, dipanggil lewat dialog cetak bawaan browser — lihat catatan
-// header lib/pos/printerConnection.ts kenapa tipe ini yang dipakai untuk
-// printer jaringan). Mekanisme IDENTIK dengan printThermalReceipt() di atas
-// (iframe tersembunyi + window.print()), cuma isinya halaman tes generik,
-// bukan struk transaksi.
+// Halaman tes print untuk printer bertipe "browser" (jaringan atau USB yang didaftarkan di OS).
+// Mekanismenya sama dengan printThermalReceipt() (iframe tersembunyi + window.print()), isinya halaman tes.
 export const printBrowserTestPage = (storeName: string, printerLabel: string) => {
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
@@ -801,34 +736,12 @@ export const printBrowserTestPage = (storeName: string, printerLabel: string) =>
   }, 250);
 };
 
-// ── TAMBAHAN (T-08 lanjutan) ── generateReceiptImage() + share ke WhatsApp.
-// PRD §4.7: "Versi digital: PDF + kirim gambar struk/nota via WhatsApp (pola
-// ShareTicket/wa-messages)" dan "Kirim struk digital: gambar struk (JPEG via
-// html-to-image) → share ke WhatsApp pelanggan."
-//
-// BEDA dari printThermalReceipt/printA6Nota di atas: dua fungsi itu menulis
-// dokumen HTML ke iframe tersembunyi lalu memanggil window.print() — hasil
-// akhirnya kertas fisik, BUKAN file. Fungsi di bawah ini sebaliknya merender
-// template HTML yang mirip (proporsi beda — lebar tetap untuk dibaca di layar
-// HP, bukan lebar kertas 58mm/A6) ke sebuah <div> yang ditempel SEMENTARA ke
-// `document.body` di posisi off-screen (`position: fixed; left: -9999px`,
-// BUKAN `display: none` — sama seperti dicatat di reportExport.ts,
-// `html-to-image` tidak bisa merender elemen yang tidak punya ukuran layout),
-// lalu di-snapshot ke JPEG lewat `html-to-image` (`toJpeg`), dan elemen itu
-// dibuang lagi begitu snapshot selesai — kasir tidak pernah melihatnya.
-//
-// `html-to-image` di-import dinamis (`await import(...)`) di dalam fungsi,
-// bukan di top-level file ini seperti di reportExport.ts — supaya
-// printThermalReceipt()/printA6Nota() (dipanggil jauh lebih sering, tiap
-// transaksi) tidak ikut menarik bundel `html-to-image` kalau fitur share WA
-// ini ternyata tidak dipakai di sesi kasir tertentu.
+// generateReceiptImage() merender struk jadi JPEG untuk dibagikan lewat WhatsApp (PRD §4.7).
+// Hasilnya file gambar, bukan kertas. Elemen dirender off-screen (bukan display:none, karena
+// html-to-image tidak bisa merender elemen tanpa ukuran layout). html-to-image di-import dinamis
+// supaya fungsi cetak tidak ikut memuat bundel itu.
 
-/**
- * Render `data` jadi 1 gambar JPEG (Blob) — struk digital siap dibagikan.
- * Lebar elemen sumber sengaja tetap 380px (bukan mengikuti lebar layar kasir)
- * supaya hasil JPEG konsisten dibaca di WhatsApp berapa pun device kasirnya;
- * WhatsApp sendiri yang menyesuaikan ukuran preview di jendela chat.
- */
+/** Render data jadi JPEG (Blob) untuk struk digital. Lebar tetap 380px agar konsisten di WhatsApp. */
 export async function generateReceiptImage(data: ReceiptData): Promise<Blob> {
   if (typeof document === "undefined") {
     throw new Error("generateReceiptImage() hanya bisa dipanggil di browser.");
@@ -840,10 +753,7 @@ export async function generateReceiptImage(data: ReceiptData): Promise<Blob> {
   document.body.appendChild(container);
 
   try {
-    // Beri browser 2 frame untuk selesai layout sebelum di-snapshot — pola
-    // senada dengan delay sebelum window.print() di dua fungsi cetak di atas,
-    // supaya elemen yang baru saja ditempel ke DOM (termasuk font) sudah
-    // pasti selesai di-render saat `toJpeg()` membaca ukurannya.
+    // Dua frame agar elemen yang baru ditempel (termasuk font) selesai di-render sebelum diukur.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
@@ -965,17 +875,7 @@ function sanitizeIndonesianWaNumber(rawPhone: string): string {
   return digitsOnly;
 }
 
-/**
- * Alur lengkap "kirim struk digital ke WhatsApp pelanggan" (PRD §4.7): buat
- * gambar struk lewat `generateReceiptImage()`, lalu coba Web Share API dulu
- * (device mendukung lampiran file langsung ke WhatsApp), kalau tidak bisa
- * fallback unduh gambar + buka `wa.me` dengan pesan siap-kirim.
- *
- * `customerPhone` opsional — kalau kosong (pelanggan tidak isi no. HP saat
- * transaksi), fallback tetap jalan tapi `wa.me` dibuka TANPA nomor tujuan
- * (`https://wa.me/`), yang membuka WhatsApp ke layar pilih kontak manual,
- * bukan gagal total.
- */
+/** Kirim struk digital ke WhatsApp: Web Share API jika bisa, kalau tidak unduh gambar lalu buka wa.me. customerPhone opsional. */
 export async function shareReceiptViaWhatsApp(
   data: ReceiptData,
   customerPhone?: string | null,
@@ -984,16 +884,10 @@ export async function shareReceiptViaWhatsApp(
   const safeReceiptNo = data.receiptNo.replace(/[\\/:*?"<>|]/g, "-");
   const fileName = `Struk-${safeReceiptNo}.jpg`;
   const file = new File([blob], fileName, { type: "image/jpeg" });
-  // ── TAMBAHAN ── Sebelumnya "Langitan.co" tetap di sini juga, terpisah dari
-  // 3 tempat lain di file ini yang sudah diperbaiki — caption pesan WA ini
-  // tidak ikut ke gambar struk (`generateReceiptImage`), jadi harus dibetulkan
-  // sendiri di sini.
+  // Caption memakai nama toko dari settings, bukan teks tetap.
   const caption = `Struk pembelian ${data.storeName || "Langitan.co"} No. ${data.receiptNo}. ${data.footerText || "Terima kasih atas kunjungan Anda"}!`;
 
-  // `canShare`/`share` dengan dukungan `files` belum ada di semua lib.dom.d.ts
-  // versi TS lama — dicek via optional chaining + type guard tipis di sini,
-  // bukan lewat `@ts-expect-error`, supaya tetap type-safe kalau TS/lib.dom
-  // proyek ini nanti di-upgrade dan sudah menyertakan tipenya sendiri.
+  // canShare dengan files belum ada di semua versi lib.dom TypeScript, jadi dicek dengan optional chaining.
   const nav = navigator as Navigator & {
     canShare?: (shareData?: { files?: File[] }) => boolean;
     share?: (shareData: { files?: File[]; text?: string; title?: string }) => Promise<void>;
@@ -1004,9 +898,7 @@ export async function shareReceiptViaWhatsApp(
     return { method: "web-share" };
   }
 
-  // Fallback: unduh JPEG dulu lewat <a download> sementara (pola sama seperti
-  // downloadXlsx/jsPDF.save di reportExport.ts, tapi manual karena sumbernya
-  // Blob polos, bukan library yang sudah punya method .save()/.writeFile()).
+  // Fallback: unduh JPEG lewat <a download> sementara.
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
@@ -1014,8 +906,7 @@ export async function shareReceiptViaWhatsApp(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  // Revoke ditunda, bukan langsung — beberapa browser masih memproses
-  // download dari blob URL walau elemen <a>-nya sudah dibuang dari DOM.
+  // Revoke ditunda: beberapa browser masih memakai blob URL walau elemen <a> sudah dibuang.
   setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
 
   const phoneDigits = customerPhone ? sanitizeIndonesianWaNumber(customerPhone) : "";

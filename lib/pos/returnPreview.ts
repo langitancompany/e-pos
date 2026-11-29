@@ -8,7 +8,7 @@
 // Rumus server (migration 037): refund tiap baris =
 //   round(subtotal_item / qty_item * qty_retur * (total_transaksi / subtotal_transaksi))
 // dibatasi supaya total semua retur tidak melebihi total transaksi, lalu
-// dibagi ke CASH / DIGITAL menurut komposisi pembayaran asli. Bagian yang dulu
+// dibagi ke CASH / DIGITAL / TRANSFER (057) menurut komposisi pembayaran asli. Bagian yang dulu
 // dibayar lewat piutang (TEMPO) TIDAK dicatat sebagai pembayaran negatif
 // (lihat header migration 037) -> masuk `unrecorded`.
 
@@ -39,6 +39,8 @@ export interface ReturnEstimate {
   refundTotal: number;
   cash: number;
   digital: number;
+  /** ── TAMBAHAN (057) ── Porsi QRIS/Transfer, dikembalikan manual ke rekening. */
+  transfer: number;
   /** Bagian piutang (TEMPO) — tidak tercatat sebagai refund tunai/digital. */
   unrecorded: number;
 }
@@ -67,20 +69,34 @@ export function estimateReturn(input: ReturnEstimateInput): ReturnEstimate {
       .reduce((sum, p) => sum + p.amount, 0);
   const paidCash = paid("CASH");
   const paidDigital = paid("DIGITAL");
+  const paidTransfer = paid("TRANSFER");
   const paidAll = input.payments.reduce((sum, p) => sum + p.amount, 0);
 
   if (paidAll > 0 && refundTotal > 0) {
     const cash = Math.round((refundTotal * paidCash) / paidAll);
     const digital = Math.round((refundTotal * paidDigital) / paidAll);
+    // Sama dengan server (057): dibatasi sisa supaya pembulatan tidak membuat
+    // jumlah bagian melebihi total refund.
+    const transfer = Math.min(
+      Math.round((refundTotal * paidTransfer) / paidAll),
+      Math.max(refundTotal - cash - digital, 0),
+    );
     return {
       refundTotal,
       cash,
       digital,
-      unrecorded: refundTotal - cash - digital,
+      transfer,
+      unrecorded: refundTotal - cash - digital - transfer,
     };
   }
 
-  return { refundTotal, cash: 0, digital: 0, unrecorded: refundTotal };
+  return {
+    refundTotal,
+    cash: 0,
+    digital: 0,
+    transfer: 0,
+    unrecorded: refundTotal,
+  };
 }
 
 export interface ReturnRecordLike {
@@ -94,6 +110,7 @@ export interface ReturnsSummary {
   refundTotal: number;
   cash: number;
   digital: number;
+  transfer: number;
   /** Refund yang berasal dari bagian piutang dan tidak tercatat sebagai kas. */
   unrecorded: number;
 }
@@ -103,6 +120,7 @@ export function summarizeReturns(returns: ReturnRecordLike[]): ReturnsSummary {
   let refundTotal = 0;
   let cash = 0;
   let digital = 0;
+  let transfer = 0;
 
   for (const r of returns) {
     refundTotal += r.refundAmount;
@@ -110,6 +128,7 @@ export function summarizeReturns(returns: ReturnRecordLike[]): ReturnsSummary {
       const value = Math.abs(p.amount);
       if (p.method === "CASH") cash += value;
       else if (p.method === "DIGITAL") digital += value;
+      else if (p.method === "TRANSFER") transfer += value;
     }
   }
 
@@ -117,6 +136,7 @@ export function summarizeReturns(returns: ReturnRecordLike[]): ReturnsSummary {
     refundTotal,
     cash,
     digital,
-    unrecorded: Math.max(refundTotal - cash - digital, 0),
+    transfer,
+    unrecorded: Math.max(refundTotal - cash - digital - transfer, 0),
   };
 }

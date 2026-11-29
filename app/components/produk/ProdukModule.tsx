@@ -1,16 +1,9 @@
 "use client";
 
-// ── KOREKSI ── Diselaraskan dengan hook & pola yang sudah ada:
-// - Fetch manual via supabase.from("products")... DIHAPUS, diganti reuse hook useProducts()
-//   (sudah join kategori) — satu sumber kebenaran dengan KasirModule nanti.
-// - Tabel sekarang menampilkan kolom Kategori (chip warna kecil, bukan badge kotak — §8).
-// - refetch() dari hook dipakai setelah simpan produk & setelah tombol Refresh ditekan,
-//   menggantikan loadProducts() lokal.
-// - Sisanya (warna lco-*, radius, dark mode) sudah benar sejak draft awal — dipertahankan.
-// ── TAMBAHAN ── Tab internal "Daftar Produk" / "Kategori" (pola sama dengan tab status
-// di TransactionHistoryModule). Sebelumnya KategoriModule sudah jadi tapi tidak
-// tersambung ke UI manapun — makanya tabel `categories` kosong & chip filter Kasir
-// cuma nampilin "Semua". Kategori WAJIB diisi lewat sini dulu sebelum dipilih di form Produk.
+// Tab internal "Daftar Produk" dan "Kategori", dengan pola yang sama seperti TransactionHistoryModule.
+// Kategori harus dibuat di tab Kategori dulu sebelum bisa dipilih di form Produk.
+// Data memakai hook useProducts() (sudah join kategori). refetch() dipakai setelah simpan
+// dan setelah tombol Refresh.
 
 import { useMemo, useState } from "react";
 import {
@@ -78,31 +71,10 @@ function parseNumber(value: string) {
 }
 
 export default function ProdukModule() {
-  // Tombol Hapus (T-09) untuk admin+supervisor — PRD §5 asli menulis delete
-  // cuma ✔ di kolom Admin, tapi dilonggarkan ke supervisor lewat keputusan
-  // sadar pemilik project (migration 015, konsisten dengan RPC
-  // `soft_delete_product` yang juga sudah dilonggarkan di sana — tombol ini
-  // disamakan supaya tidak ada tombol yang sengaja disembunyikan padahal
-  // backend-nya sudah mengizinkan).
+  // Hapus memakai izin aksi 'delete' pada permission 'produk' (migration 031).
   const { user } = useAuth();
-  //
-  // ── TAMBAHAN (migration 025) ── `canManageProducts` mengatur tab Kategori
-  // + kolom Aksi tabel produk MUNCUL atau tidak (gate kasar, "punya akses
-  // manajemen produk sama sekali atau tidak"). Kasir hanya boleh LIHAT
-  // produk (PRD §5 baris `produk`). Selama profil belum termuat (`user`
-  // null) nilainya false, jadi tombol muncul sesudah role diketahui, bukan
-  // sebaliknya.
-  // ── REVISI (migration 028/030) ── `user?.role` (string admin/supervisor)
-  // sudah dihapus, diganti permission dinamis "produk".
-  // ── REVISI (migration 031, "permission granular per aksi") ── Tombol
-  // Tambah/Edit/Hapus PRODUK sekarang masing-masing dicek aksi granularnya
-  // sendiri (`hasPermissionAction`), BUKAN lagi disamakan ke satu flag
-  // `canManageProducts`. `canDeleteProduct` SEBELUMNYA = `canManageProducts`
-  // (bug: tombol tampil walau RPC `soft_delete_product` sebenarnya mensyaratkan
-  // permission 'sampah' — lihat catatan migration 031 header) — migration
-  // itu SEKALIAN memindah gate `soft_delete_product` ke aksi 'delete' milik
-  // 'produk' sendiri, jadi baris di bawah ini sekarang benar-benar cocok
-  // dengan RLS/RPC backend-nya.
+  // Tab Kategori dan kolom Aksi hanya muncul kalau user boleh mengelola produk.
+  // Tambah, Edit, dan Hapus dicek per aksi (migration 031), bukan satu flag gabungan.
   const canManageProducts = hasPermission(user, "produk");
   const canCreateProduct = hasPermissionAction(user, "produk", "create");
   const canEditProduct = hasPermissionAction(user, "produk", "edit");
@@ -129,10 +101,7 @@ export default function ProdukModule() {
   const [editingProduct, setEditingProduct] =
     useState<ProductWithCategory | null>(null);
 
-  // ── TAMBAHAN (T-09) ── Konfirmasi hapus (soft-delete) produk. Dipisah dari
-  // `showForm`/`editingProduct` di atas supaya klik "Hapus" tidak ikut
-  // membuka form edit — dua alur berbeda walau sama-sama dipicu dari baris
-  // tabel yang sama.
+  // Konfirmasi hapus produk. Dipisah dari form edit supaya klik Hapus tidak membuka form.
   const [deletingProduct, setDeletingProduct] =
     useState<ProductWithCategory | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
@@ -277,10 +246,7 @@ export default function ProdukModule() {
     refetch();
   }
 
-  // ── TAMBAHAN (T-09) ── Hapus (soft-delete) produk lewat RPC
-  // `soft_delete_product` (migration 014, dipanggil via `deleteProduct()` di
-  // productLogic.ts). Produk yang dihapus pindah ke halaman Sampah (belum
-  // dibuat di file ini — menyusul), bukan hilang permanen.
+  // Hapus lewat RPC soft_delete_product (migration 014). Produk pindah ke Sampah, bukan hilang.
   function openDeleteConfirm(product: ProductWithCategory) {
     setDeleteError(null);
     setDeleteReason("");
@@ -322,25 +288,6 @@ export default function ProdukModule() {
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 md:p-6">
       <div className="mb-4 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Master Data
-          </p>
-
-          <h2 className="text-2xl font-semibold tracking-tight">Produk</h2>
-
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Kelola produk & kategori yang tersedia di kasir.
-            {activeBranch ? ` Stok dan harga di bawah milik outlet ${activeBranch.name}.` : ""}
-          </p>
-
-          {role === "cabang" && (
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Produk yang Anda buat di sini hanya tersedia di cabang ini dan tidak muncul di pusat.
-            </p>
-          )}
-        </div>
-
         {activeTab === "produk" && canCreateProduct && (
           <ProdukAddMenu
             onManual={openForm}
@@ -351,10 +298,7 @@ export default function ProdukModule() {
         )}
       </div>
 
-      {/* Tab switcher — gaya "segmented control", konsisten dengan
-          PengaturanModule.tsx & TransactionHistoryModule.tsx: dibungkus satu
-          kontainer beruas supaya kelihatan seperti sekelompok tombol, bukan
-          teks bergaris bawah. */}
+      {/* Tab Daftar Produk dan Kategori. */}
       <TabSwitcher
         tabs={[
           { key: "produk", label: "Daftar Produk" },
@@ -662,7 +606,7 @@ export default function ProdukModule() {
                                   </Button>
                                 )}
 
-                                {/* Hapus (T-09/migration 031): sekarang aksi 'delete' milik permission 'produk' sendiri (lihat catatan di atas). */}
+                                {/* Hapus, izin aksi 'delete' pada permission 'produk'. */}
                                 {canDeleteProduct && (
                                   <Button
                                     type="button"
@@ -760,10 +704,7 @@ export default function ProdukModule() {
         />
       )}
 
-      {/* ── TAMBAHAN (T-09) ── Konfirmasi hapus produk. Overlay & radius
-          disamakan dengan ProdukForm.tsx (bg-zinc-950/30, rounded-xl) supaya
-          konsisten sebagai satu keluarga modal, walau ukurannya jauh lebih
-          kecil (bukan form). */}
+      {/* Konfirmasi hapus produk. */}
       {deletingProduct && (
         <Modal size="sm" padding="md" layout="plain">
           <div className="mb-3 flex items-start gap-3">

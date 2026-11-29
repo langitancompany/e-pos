@@ -1,30 +1,11 @@
 // hooks/usePrinterProfiles.ts
-// ── TAMBAHAN (Pengaturan > Printer) ── Hook tab baru "Setting Printer":
-// kelola daftar printer, cari printer aktif (Bluetooth/USB), tes koneksi,
+// Hook tab Setting Printer: kelola daftar printer, cari printer aktif (Bluetooth/USB), tes koneksi,
 // tes print, dan pilih printer default.
 //
-// ── Kenapa disimpan di localStorage, BUKAN tabel `settings`/tabel baru di
-// Supabase (pola sama seperti hooks/useThemePreference.ts) ── Printer
-// adalah perangkat FISIK yang tercolok/terpasang di SATU device kasir
-// tertentu — printer Bluetooth/USB yang tersambung di komputer kasir depan
-// tidak relevan sama sekali untuk device kasir belakang, beda dari
-// pengaturan toko (PPN, nama toko, dst) yang memang harus sama di semua
-// device. Konsekuensinya:
-// 1. Tidak butuh RLS/tabel baru — murni per-browser, tidak perlu disinkron.
-// 2. TIDAK digate lewat permission_key seperti 3 sub-tab Pengaturan lainnya
-//    (toko/admin/role, lihat PengaturanModule.tsx) — siapa pun yang sudah
-//    bisa membuka menu Pengaturan (di-gate SEKALI di level modul) boleh
-//    mengatur printer device yang sedang dia pakai sendiri, termasuk kasir
-//    non-admin yang perlu menyambungkan printer di stasiunnya.
-//
-// ── Kenapa "device handle" (objek BluetoothDevice/USBDevice asli) TIDAK
-// ikut disimpan ── objek itu tidak bisa di-JSON.stringify (bukan data,
-// referensi live ke browser) dan memang TIDAK PERLU — yang disimpan cuma
-// metadata (id Bluetooth / vendorId+productId USB). Device asli dicari lagi
-// via `getPairedBluetoothDevices()`/`getAuthorizedUsbDevices()` saat
-// dibutuhkan (tes koneksi/print), lalu disimpan SEMENTARA di
-// `deviceRegistryRef` (bukan state — tidak boleh memicu re-render & tidak
-// boleh ikut ke localStorage).
+// Disimpan di localStorage, bukan database, karena printer adalah perangkat fisik di satu device kasir.
+// Tidak perlu RLS, dan tidak ada permission khusus. Tab ini cukup lolos gate modul Pengaturan.
+// Handle device asli (BluetoothDevice/USBDevice) tidak disimpan. Yang disimpan hanya id-nya,
+// dan handle dicari lagi saat dibutuhkan.
 
 "use client";
 
@@ -73,11 +54,7 @@ export type PrinterActionResult = { ok: true } | { ok: false; error: string };
 
 const STORAGE_KEY = "lco-pos-printers";
 
-// Profil tetap untuk printer yang dipanggil lewat dialog cetak bawaan
-// browser (lihat catatan header lib/pos/printerConnection.ts) — SELALU ada,
-// tidak bisa dihapus, supaya toko yang belum sempat menyambungkan printer
-// Bluetooth/USB apa pun tetap punya cara mencetak (persis perilaku sebelum
-// tab ini ada).
+// Profil browser selalu ada dan tidak bisa dihapus, supaya toko tetap bisa mencetak tanpa printer fisik.
 const BROWSER_PRINTER_ID = "browser-default";
 
 function makeBrowserProfile(isDefault: boolean): PrinterProfile {
@@ -150,8 +127,7 @@ function friendlyPrinterError(err: unknown): string {
   return message || "Gagal menyambungkan ke printer.";
 }
 
-// Handle device yang SEDANG tersambung, disimpan di luar state React (lihat
-// catatan header) — key-nya `profile.id`.
+// Handle device yang sedang tersambung, di luar state React. Kuncinya profile.id.
 type DeviceRegistryEntry =
   | {
       type: "bluetooth";
@@ -160,27 +136,12 @@ type DeviceRegistryEntry =
     }
   | { type: "usb"; device: MinimalUsbDevice };
 
-// ── PERUBAHAN (koneksi printer bertahan antar menu) ── Hook ini dipanggil di
-// banyak komponen (PengaturanPrinterTab, KasirModule, TransactionDetailModal)
-// dan tiap komponen dibuang saat pindah menu. Kalau handle device disimpan di
-// useRef biasa, setiap pindah menu semuanya hilang & printer terlihat
-// "terputus", padahal koneksi Bluetooth-nya sendiri masih hidup. Karena itu
-// handle disimpan di level MODUL (satu salinan per halaman) dan hook cuma
-// menunjuk ke sana lewat useRef(sharedObjek).
+// Handle koneksi disimpan di level modul, bukan useRef per komponen. Komponen bisa dibuang saat pindah menu.
 const sharedDeviceRegistry = new Map<string, DeviceRegistryEntry>();
 const sharedScannedBluetooth = new Map<string, MinimalBluetoothDevice>();
 
-// ── PERBAIKAN (koneksi bertahan setelah refresh) ── Seluruh logika
-// "sambung & jaga koneksi Bluetooth" ada di level MODUL (bukan di dalam hook),
-// karena hook ini dipasang di banyak komponen sekaligus dan tiap komponen
-// bisa dibuang kapan saja. Komponen cukup berlangganan status lewat
-// `statusListeners` supaya tampilan ikut berubah.
-//
-// Alur setelah refresh: profil printer (termasuk bluetoothId) sudah tersimpan
-// di localStorage -> begitu halaman termuat, autoConnectBluetooth() mengambil
-// device dari getDevices() (izin lama tetap berlaku) lalu menyambungnya tanpa
-// dialog (lihat reconnectBluetoothPrinter). Kalau printer putus di tengah
-// jalan (mati/keluar jangkauan), dicoba disambung ulang beberapa kali.
+// Logika sambung dan jaga koneksi Bluetooth ada di level modul, karena hook ini dipanggil di banyak komponen.
+// Setelah refresh, printer yang tersimpan disambung lagi lewat getDevices() tanpa dialog.
 type BluetoothEntry = Extract<DeviceRegistryEntry, { type: "bluetooth" }>;
 type StatusListener = (id: string, status: PrinterStatus) => void;
 
@@ -248,11 +209,7 @@ function attachBluetoothDisconnectHandler(profileId: string, device: MinimalBlue
   });
 }
 
-/**
- * Pastikan `device` tersambung & characteristic tulisnya siap. Banyak pemanggil
- * sekaligus (auto-connect + tombol cetak) berbagi SATU proses lewat
- * `inflightBluetooth`, jadi tidak pernah ada dua gatt.connect() bertabrakan.
- */
+/** Pastikan device tersambung dan characteristic tulisnya siap. Pemanggil bersamaan berbagi satu proses. */
 function openBluetoothEntry(
   profileId: string,
   device: MinimalBluetoothDevice,
@@ -312,15 +269,7 @@ interface UsePrinterProfilesResult {
   scanUsb: () => Promise<PrinterActionResult>;
   testConnection: (id: string) => Promise<PrinterActionResult>;
   testPrint: (id: string, storeName: string) => Promise<PrinterActionResult>;
-  /**
-   * Cetak struk TRANSAKSI SUNGGUHAN ke printer default (atau `id` tertentu
-   * kalau dikirim). BEDA dari testPrint(): kalau printer default bertipe
-   * bluetooth/usb, ini TIDAK PERNAH memunculkan dialog cetak apa pun —
-   * langsung menulis byte ESC/POS ke device. Dialog cetak sistem HANYA
-   * muncul kalau printer default kasir memang masih bertipe "Printer
-   * Sistem (Browser)" (mis. belum sempat menyambungkan printer fisik) —
-   * itu bukan bug, itu satu-satunya cara mencetak lewat OS print driver.
-   */
+  /** Cetak struk transaksi ke printer default. Bluetooth dan USB langsung menulis byte tanpa dialog. Dialog cetak OS hanya untuk printer browser. */
   printReceipt: (
     data: ReceiptData,
     id?: string,
@@ -339,9 +288,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
   const [isScanning, setIsScanning] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Ref supaya handler async (scan/tes koneksi) selalu baca daftar TERBARU,
-  // bukan closure basi dari render saat handler mulai dipanggil (penting —
-  // requestDevice() bisa menggantung lama menunggu kasir memilih perangkat).
+  // Ref supaya handler async selalu membaca daftar terbaru, bukan closure lama.
   const profilesRef = useRef(profiles);
   useEffect(() => {
     profilesRef.current = profiles;
@@ -350,18 +297,11 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
   const deviceRegistryRef = useRef<Map<string, DeviceRegistryEntry>>(
     sharedDeviceRegistry,
   );
-  // Perangkat Bluetooth yang BARU SAJA dipilih lewat "Cari Printer" di sesi
-  // halaman ini. Disimpan karena navigator.bluetooth.getDevices() belum tentu
-  // tersedia/aktif di semua versi Chrome — tanpa ini, printer yang baru
-  // dipilih langsung dianggap "tidak ditemukan" saat tes koneksi.
+  // Perangkat yang baru dipilih disimpan di sini, karena getDevices() belum tentu tersedia di semua Chrome.
   const scannedBluetoothRef = useRef<Map<string, MinimalBluetoothDevice>>(
     sharedScannedBluetooth,
   );
-  // Web Bluetooth mengembalikan instance BluetoothDevice yang SAMA untuk
-  // perangkat fisik yang sama tiap kali getDevices() dipanggil — dedupe di
-  // sini supaya event listener disconnect tidak menumpuk tiap kali kasir
-  // menekan "Tes Koneksi" berkali-kali pada printer yang sama.
-  // (listener disconnect kini ada di level modul — lihat attachBluetoothDisconnectHandler)
+  // Dedupe device, supaya listener disconnect tidak menumpuk.
 
   // Muat dari localStorage sekali di awal (client-only, lihat pola sama di
   // useThemePreference.ts — default aman dulu, baru dikoreksi di effect).
@@ -381,9 +321,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
     };
   }, []);
 
-  // ── PERBAIKAN (koneksi bertahan setelah refresh) ── Begitu daftar printer
-  // termuat, sambungkan semua printer Bluetooth yang tersimpan — tanpa dialog.
-  // Dicoba lagi tiap tab kembali dibuka (mis. kasir pindah aplikasi lalu balik).
+  // Sambungkan semua printer Bluetooth tersimpan tanpa dialog. Diulang tiap tab dibuka.
   useEffect(() => {
     if (!isLoaded || !isWebBluetoothSupported()) return;
     const connectAll = () => {
@@ -423,10 +361,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
     });
   }, [isLoaded]);
 
-  // Best-effort: begitu daftar termuat, cek printer USB mana yang memang
-  // sedang tercolok (getAuthorizedUsbDevices menyaring otomatis — perangkat
-  // yang tidak tercolok tidak akan muncul di daftar sama sekali) — TANPA
-  // gesture pengguna, tanpa dialog apa pun, jadi aman dipanggil otomatis.
+  // Cek printer USB yang sedang tercolok tanpa dialog. getAuthorizedUsbDevices hanya mengembalikan yang tercolok.
   useEffect(() => {
     if (!isLoaded) return;
     void (async () => {
@@ -652,17 +587,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
     [resolveBluetoothDevice, resolveUsbDevice, touchLastConnected],
   );
 
-  // ── PERBAIKAN (auto-print munculkan dialog padahal sudah ada printer
-  // bluetooth/usb) ── Sebelumnya KasirModule.tsx & TransactionDetailModal.tsx
-  // memanggil printThermalReceipt() langsung, TIDAK PEDULI printer default
-  // kasir bertipe apa — selalu lewat window.print(), selalu memunculkan
-  // dialog cetak sistem walau kasir sudah menyambungkan printer Bluetooth/
-  // USB di Pengaturan > Printer. testPrint() di atas SUDAH benar (branching
-  // per connectionType) tapi cuma dipakai tombol "Tes Print" di Pengaturan,
-  // tidak pernah dipanggil dari alur pembayaran. printReceipt() ini pola
-  // yang SAMA dengan testPrint(), hanya isinya struk transaksi asli
-  // (buildReceiptBytes) bukan halaman tes — supaya alur pembayaran &
-  // cetak ulang bisa pakai jalur tanpa-dialog yang sama.
+  // Cetak struk transaksi lewat jalur yang sesuai tipe printer, supaya tidak selalu memunculkan dialog.
   const printReceipt = useCallback(
     async (data: ReceiptData, id?: string): Promise<PrinterActionResult> => {
       const profile = id
@@ -670,28 +595,17 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
         : profilesRef.current.find((p) => p.isDefault);
       if (!profile) return { ok: false, error: "Printer tidak ditemukan." };
 
-      // ── TAMBAHAN (logo + tulisan merek di struk) ── Siapkan kepala struk
-      // bergambar (ikon + "Langitan.co" Inter). null (ikon belum ada / gagal)
-      // -> struk tetap tercetak dengan tampilan lama. Hasilnya di-cache, jadi
-      // hanya cetak pertama yang menunggu.
+      // Kepala struk bergambar. Kalau gagal, struk tetap tercetak dengan tampilan lama.
       const brand = await loadReceiptBrand(data.storeName);
 
-      // ── TAMBAHAN (QR promosi) ── Dibuat dari link di Pengaturan setiap kali
-      // cetak, jadi ganti link langsung berlaku di struk berikutnya. Hanya
-      // struk penjualan; Buka Kasir tidak pakai. null (link kosong/tidak
-      // valid/terlalu panjang) -> struk tercetak tanpa QR, tidak pernah gagal.
+      // QR promosi dibuat dari link di Pengaturan setiap kali cetak, jadi perubahan langsung berlaku.
       const qr =
         data.kind !== "shift_open" && data.promoUrl
           ? await loadReceiptQr(data.promoUrl)
           : null;
 
       if (profile.connectionType === "browser") {
-        // Satu-satunya jalur yang TIDAK BISA menghindari dialog cetak —
-        // window.print() selalu memunculkannya, ini batasan browser, bukan
-        // sesuatu yang bisa "diperbaiki" dari sisi kode. Kalau kasir tidak
-        // mau lihat dialog sama sekali, solusinya menyambungkan printer
-        // fisik lewat Bluetooth/USB di Pengaturan > Printer, bukan
-        // memaksa jalur "Printer Sistem (Browser)" ini diam-diam.
+        // window.print() selalu memunculkan dialog. Untuk tanpa dialog, sambungkan printer Bluetooth atau USB.
         printThermalReceipt(data, brand, qr);
         return { ok: true };
       }

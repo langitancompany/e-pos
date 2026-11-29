@@ -1,42 +1,16 @@
 "use client";
 
-// app/components/laporan/LaporanModule.tsx
-// ── TAMBAHAN (T-08) ── Modul Laporan (PRD §17 Fase E, §4.5, §4.7).
-// Konsumen hooks/useReports.ts (data 3 sub-tab).
-// ── TAMBAHAN (adopsi dari Laporan Harian Kula POS) ── Tab Harian/Bulanan juga
-// memakai hooks/useSalesInsights.ts + HarianInsights.tsx: selisih persen KPI
-// terhadap periode sebelumnya, bauran metode bayar, produk terlaris, dan kas
-// keluar per kategori.
+// Modul Laporan (PRD §4.5, §4.7): tab Harian/Bulanan, Jam & Hari Ramai, Retur, Laba Rugi,
+// Per Shift, dan Piutang/Tempo. Data dari hooks/useReports.ts dan hook masing-masing tab.
 //
-// Akses: **diasumsikan admin/supervisor saja** (sama seperti StokModule.tsx),
-// BUKAN dikutip langsung dari teks PRD — lihat catatan ASUMSI di header
-// hooks/useReports.ts. Kalau ternyata salah, tinggal ubah `canViewReports` di
-// bawah, tidak perlu ubah hook.
+// Akses diasumsikan admin dan supervisor, sama seperti StokModule.tsx (lihat catatan ASUMSI
+// di hooks/useReports.ts). Kalau salah, cukup ubah canViewReports.
 //
-// Pola UI sengaja disamakan dengan KasModule.tsx/StokModule.tsx (kartu status,
-// tabel, modal, warna lco-teal/lco-coral/lco-mustard) supaya tidak ada dialek
-// visual baru di codebase ini.
+// Belum ada di sini: generateReceiptImage untuk share WA (ada di printLogic.ts), dan
+// penyembunyian menu Laporan untuk kasir (di Sidebar.tsx dan page.tsx).
 //
-// Yang SENGAJA belum ada di sini (bukan bug, scope file terpisah):
-// - `generateReceiptImage()` untuk share WA (disebut di rencana T-08 awal) —
-//   itu bagian printLogic.ts, file terpisah (menyusul).
-// - Penyembunyian MENU Laporan dari Sidebar untuk kasir — itu di Sidebar.tsx +
-//   page.tsx (file terpisah), belum diubah di sini. Untuk sekarang kalau
-//   kasir buka menu ini, yang menahan cuma layar blokir di bawah, sama
-//   seperti pola StokModule.tsx sebelum T-10.
-//
-// ── REVISI (rentang tanggal per tab) ── Tidak ada lagi filter tanggal global.
-// Tab Harian/Bulanan, Jam & Hari Ramai, Retur, dan Per Shift masing-masing
-// punya filter rentang sendiri (DateRangeFilter.tsx) di dalam tab-nya, dengan
-// state terpisah dari hooks/useReportDateRange.ts. Tab Piutang/Tempo memang
-// tidak memakai rentang (lihat catatan #2 di hooks/useReports.ts).
-// Bar tab memakai gaya "segmented control" yang sama dengan Stok & Pengaturan.
-//
-// Export Excel/PDF (lib/pos/reportExport.ts) SUDAH tersambung di sini lewat
-// dropdown "Export" — lihat `handleExportExcel`/`handleExportPdf` di
-// komponen utama. `reportContentRef` sengaja hanya membungkus konten TAB
-// AKTIF (bukan seluruh halaman) supaya PDF-nya cuma berisi data laporan,
-// tidak ikut menangkap filter tanggal/tombol tab.
+// Setiap tab punya filter rentang sendiri (DateRangeFilter.tsx). Piutang tidak memakai rentang.
+// Excel berisi data mentah Harian, Per Shift, dan Piutang sekaligus. PDF hanya snapshot tab aktif.
 
 import { useMemo, useRef, useState } from "react";
 import {
@@ -53,6 +27,7 @@ import {
   Download,
   ChevronDown,
   Activity,
+  Calculator,
   RotateCcw,
 } from "lucide-react";
 import {
@@ -70,6 +45,8 @@ import {
 } from "@/hooks/useSalesInsights";
 import { useHourlyTraffic } from "@/hooks/useHourlyTraffic";
 import { useReturnsReport } from "@/hooks/useReturnsReport";
+import { useProfitLoss, type UseProfitLossResult } from "@/hooks/useProfitLoss";
+import { ProfitLossTab } from "@/app/components/laporan/ProfitLossTab";
 import { TrafficTab } from "@/app/components/laporan/TrafficTab";
 import { ReturnsTab } from "@/app/components/laporan/ReturnsTab";
 import {
@@ -89,17 +66,18 @@ import IconButton from "@/app/components/ui/IconButton";
 const PIUTANG_RANGE_LABEL =
   "Semua piutang belum lunas + yang lunas 30 hari terakhir";
 
-type ReportTab = "harian" | "ramai" | "retur" | "shift" | "piutang";
+type ReportTab = "harian" | "ramai" | "retur" | "laba" | "shift" | "piutang";
 
 const TABS: { key: ReportTab; label: string; icon: typeof TrendingUp }[] = [
   { key: "harian", label: "Harian/Bulanan", icon: TrendingUp },
   { key: "ramai", label: "Jam & Hari Ramai", icon: Activity },
   { key: "retur", label: "Retur", icon: RotateCcw },
+  { key: "laba", label: "Laba Rugi", icon: Calculator },
   { key: "shift", label: "Per Shift", icon: Users },
   { key: "piutang", label: "Piutang/Tempo", icon: Wallet },
 ];
 
-// ── Util tampilan ────────────────────────────────────────────────────────────
+// Util tampilan.
 
 function formatDateTime(isoString: string): string {
   return new Intl.DateTimeFormat("id-ID", {
@@ -110,10 +88,8 @@ function formatDateTime(isoString: string): string {
 
 function formatDateOnly(value: string | null): string {
   if (!value) return "-";
-  // `value` dari kolom `date` Postgres ("YYYY-MM-DD") — parse manual komponennya,
-  // JANGAN `new Date(value)` langsung (itu diparse sebagai UTC tengah malam,
-  // bisa mundur 1 hari saat ditampilkan di WIB). Pola sama seperti catatan
-  // waktu lokal di useDashboard.ts/useReports.ts.
+  // Parse manual `YYYY-MM-DD`. Jangan new Date(value): akan diparse sebagai UTC
+  // dan mundur satu hari di WIB.
   const [year, month, day] = value.split("-").map(Number);
   return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(
     new Date(year, month - 1, day),
@@ -153,9 +129,7 @@ const RECEIVABLE_BADGE: Record<
   },
 };
 
-// --------------------------------------------------------
-// Modal: Tandai Lunas
-// --------------------------------------------------------
+// Modal Tandai Lunas.
 
 function SettleReceivableModal({
   receivable,
@@ -262,19 +236,48 @@ function SettleReceivableModal({
   );
 }
 
-// --------------------------------------------------------
-// Sub-tab: Harian/Bulanan
-// --------------------------------------------------------
+// Sub-tab Harian/Bulanan.
+
+// Kartu laba ringkas untuk tab Harian. Angka lengkapnya ada di tab Laba Rugi.
+function ProfitKpi({
+  label,
+  amount,
+  marginPct,
+  pending,
+}: {
+  label: string;
+  amount: number | null;
+  marginPct: number | null;
+  pending: boolean;
+}) {
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+        {label}
+      </p>
+      <p className="mt-1 font-mono text-lg font-semibold tabular-nums">
+        {amount === null ? (pending ? "Memuat…" : "-") : formatRupiah(amount)}
+      </p>
+      {marginPct !== null && (
+        <p className="mt-1 text-xs text-zinc-500">Margin {marginPct.toFixed(1)}%</p>
+      )}
+    </div>
+  );
+}
 
 function HarianBulananTab({
   summary,
   daily,
   insights,
+  profit,
 }: {
   summary: ReturnType<typeof useReports>["salesSummary"];
   daily: ReturnType<typeof useReports>["dailySales"];
   insights: UseSalesInsightsResult;
+  profit: UseProfitLossResult;
 }) {
+  const pl = profit.data;
+  const hppMissing = pl ? pl.itemsWithoutCost : 0;
   // Selisih KPI dibandingkan periode sebelumnya (hanya kalau datanya sudah ada).
   const comparison = insights.data
     ? {
@@ -285,6 +288,28 @@ function HarianBulananTab({
 
   return (
     <div>
+      <div className="mb-3 grid grid-cols-2 gap-3">
+        <ProfitKpi
+          label="Laba kotor"
+          amount={pl ? pl.pnl.grossProfit : null}
+          marginPct={pl ? pl.pnl.grossMarginPct : null}
+          pending={profit.isLoading}
+        />
+        <ProfitKpi
+          label="Laba bersih"
+          amount={pl ? pl.pnl.netProfit : null}
+          marginPct={pl ? pl.pnl.netMarginPct : null}
+          pending={profit.isLoading}
+        />
+      </div>
+      {hppMissing > 0 && (
+        <p className="mb-5 text-xs text-lco-mustard">
+          HPP belum tercatat untuk {hppMissing} item di rentang ini, jadi laba bisa terlihat lebih besar.
+        </p>
+      )}
+      {profit.error && (
+        <p className="mb-5 text-xs text-lco-coral">Laba tidak dapat dimuat: {profit.error}</p>
+      )}
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -386,9 +411,7 @@ function HarianBulananTab({
   );
 }
 
-// --------------------------------------------------------
-// Sub-tab: Per Shift
-// --------------------------------------------------------
+// Sub-tab Per Shift.
 
 function PerShiftTab({
   shifts,
@@ -482,9 +505,7 @@ function PerShiftTab({
   );
 }
 
-// --------------------------------------------------------
-// Sub-tab: Piutang/Tempo
-// --------------------------------------------------------
+// Sub-tab Piutang/Tempo.
 
 function PiutangTab({
   receivables,
@@ -590,19 +611,17 @@ function PiutangTab({
   );
 }
 
-// --------------------------------------------------------
-// Modul utama
-// --------------------------------------------------------
+// Komponen utama Laporan.
 
 export default function LaporanModule() {
   const { user, isLoading: isAuthLoading } = useAuth();
 
-  // ── REVISI ── Satu rentang tanggal PER TAB. State hidup di sini (bukan di
-  // komponen tab) supaya pilihan tiap tab tidak hilang saat pindah tab.
+  // Satu rentang tanggal per tab. State di sini supaya pilihan tidak hilang saat pindah tab.
   const harianRange = useReportDateRange("this_month");
   const ramaiRange = useReportDateRange("this_month");
   const returRange = useReportDateRange("this_month");
   const shiftRange = useReportDateRange("this_month");
+  const labaRange = useReportDateRange("this_month");
 
   const {
     salesSummary,
@@ -621,17 +640,14 @@ export default function LaporanModule() {
     shiftRange: shiftRange.dateRange,
   });
 
-  // ── TAMBAHAN ── Wawasan penjualan untuk tab Harian/Bulanan (rentang tab
-  // Harian). Hanya dimuat untuk user yang punya izin "laporan" (RLS tetap
-  // penjaga utamanya).
+  // Wawasan penjualan untuk tab Harian. Hanya dimuat untuk user dengan izin laporan.
   const insights = useSalesInsights(harianRange.dateRange, {
     enabled: hasPermission(user, "laporan"),
   });
 
   const [activeTab, setActiveTab] = useState<ReportTab>("harian");
 
-  // ── TAMBAHAN ── Data tab Jam & Hari Ramai dan Retur: baru diambil saat
-  // tabnya dibuka, dan hanya untuk user yang punya izin "laporan".
+  // Tab Jam & Hari Ramai dan Retur dimuat saat tabnya dibuka.
   const canLoadReports = hasPermission(user, "laporan");
   const traffic = useHourlyTraffic(ramaiRange.dateRange, {
     enabled: canLoadReports && activeTab === "ramai",
@@ -639,12 +655,17 @@ export default function LaporanModule() {
   const returnsReport = useReturnsReport(returRange.dateRange, {
     enabled: canLoadReports && activeTab === "retur",
   });
+  // Laba Rugi: hanya dihitung saat tabnya dibuka (lihat hooks/useProfitLoss.ts).
+  const profitLoss = useProfitLoss(labaRange.dateRange, {
+    enabled: canLoadReports && activeTab === "laba",
+  });
+  // Ringkasan laba untuk tab Harian memakai rentang tab Harian sendiri.
+  const harianProfit = useProfitLoss(harianRange.dateRange, {
+    enabled: canLoadReports && activeTab === "harian",
+  });
 
-  // ── TAMBAHAN (T-08 lanjutan) ── State & ref untuk export Excel/PDF.
-  // `reportContentRef` sengaja ditaruh cuma di sekeliling KONTEN TAB AKTIF
-  // (bukan filter tanggal/tombol tab) — supaya PDF yang dihasilkan cuma
-  // berisi data laporan. Lihat lib/pos/reportExport.ts untuk kenapa Excel &
-  // PDF punya sumber data yang beda (data mentah vs snapshot visual DOM).
+  // State dan ref export. reportContentRef hanya membungkus konten tab aktif, supaya PDF
+  // tidak ikut menangkap filter atau tombol tab.
   const reportContentRef = useRef<HTMLDivElement>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -663,7 +684,9 @@ export default function LaporanModule() {
           ? formatRangeLabel(returRange.dateRange)
           : activeTab === "shift"
             ? shiftRangeLabel
-            : PIUTANG_RANGE_LABEL;
+            : activeTab === "laba"
+              ? formatRangeLabel(labaRange.dateRange)
+              : PIUTANG_RANGE_LABEL;
 
   const handleExportExcel = async () => {
     setIsExportMenuOpen(false);
@@ -716,9 +739,7 @@ export default function LaporanModule() {
     }
   };
 
-  // ── REVISI (migration 028/030) ── `user?.role` (string admin/supervisor)
-  // sudah dihapus, diganti permission dinamis "laporan". Lihat juga catatan
-  // ASUMSI di header file & hooks/useReports.ts.
+  // Izin dinamis "laporan" (migration 028/030), bukan role string.
   const canViewReports = hasPermission(user, "laporan");
 
   const receivablesUnsettledCount = useMemo(
@@ -753,7 +774,9 @@ export default function LaporanModule() {
           ? returRange
           : activeTab === "shift"
             ? shiftRange
-            : null;
+            : activeTab === "laba"
+              ? labaRange
+              : null;
 
   const activeLoading =
     activeTab === "harian"
@@ -775,23 +798,32 @@ export default function LaporanModule() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 md:p-6">
-      <div className="mb-5 flex flex-col justify-between gap-3 md:flex-row md:items-start">
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Laporan
-          </p>
-          <h2 className="text-xl font-semibold tracking-tight">Laporan</h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Omzet, jam ramai, retur, riwayat shift, dan piutang tempo — tiap
-            tab punya rentang tanggalnya sendiri.
-          </p>
-        </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      {/* Tab laporan. */}
+      <div className="inline-flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-zinc-200/70 p-1 dark:bg-zinc-900">
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setActiveTab(key)}
+            className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
+              activeTab === key
+                ? "bg-white text-lco-green shadow-sm dark:bg-zinc-800 dark:text-lco-teal"
+                : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+            {key === "piutang" && receivablesUnsettledCount > 0 && (
+              <span className="rounded-full bg-lco-coral px-1.5 text-[10px] font-bold text-white">
+                {receivablesUnsettledCount}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
 
-        {/* Export Excel/PDF (T-08 lanjutan) — dropdown, bukan tombol tunggal,
-            karena dua format ini sumber datanya beda (lihat catatan di
-            lib/pos/reportExport.ts): Excel = data mentah Harian, Per Shift &
-            Piutang sekaligus (tiap sheet memakai rentang tab-nya), PDF =
-            snapshot visual tab yang SEDANG aktif saja. */}
+        {/* Export: dropdown Excel atau PDF. */}
         <div className="relative">
           <Button
             type="button"
@@ -842,34 +874,7 @@ export default function LaporanModule() {
         </div>
       )}
 
-      {/* Tab switcher — gaya "segmented control" yang sama dengan menu Stok &
-          Pengaturan: kontainer beruas, tab aktif dapat latar putih + shadow. */}
-      <div className="mb-4 inline-flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-zinc-200/70 p-1 dark:bg-zinc-900">
-        {TABS.map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setActiveTab(key)}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
-              activeTab === key
-                ? "bg-white text-lco-green shadow-sm dark:bg-zinc-800 dark:text-lco-teal"
-                : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            {label}
-            {key === "piutang" && receivablesUnsettledCount > 0 && (
-              <span className="rounded-full bg-lco-coral px-1.5 text-[10px] font-bold text-white">
-                {receivablesUnsettledCount}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* Filter rentang waktu — milik tab yang sedang aktif. Piutang tidak
-          punya rentang, jadi diganti catatan singkat. Filter sengaja di luar
-          `reportContentRef` supaya tidak ikut ter-snapshot ke PDF. */}
+      {/* Filter rentang waktu tab aktif. Piutang tidak punya filter. */}
       {activeRange ? (
         <DateRangeFilter
           preset={activeRange.preset}
@@ -904,10 +909,12 @@ export default function LaporanModule() {
                 summary={salesSummary}
                 daily={dailySales}
                 insights={insights}
+                profit={harianProfit}
               />
             )}
             {activeTab === "ramai" && <TrafficTab traffic={traffic} />}
             {activeTab === "retur" && <ReturnsTab returns={returnsReport} />}
+            {activeTab === "laba" && <ProfitLossTab {...profitLoss} />}
             {activeTab === "shift" && <PerShiftTab shifts={shifts} />}
             {activeTab === "piutang" && (
               <PiutangTab receivables={receivables} onSettle={settleReceivable} />

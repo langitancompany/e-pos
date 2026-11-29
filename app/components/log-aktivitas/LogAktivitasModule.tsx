@@ -1,32 +1,13 @@
 "use client";
 
-// app/components/log-aktivitas/LogAktivitasModule.tsx
-// ── TAMBAHAN ── Modul Log Aktivitas (PRD §17 T-09, §4.1 menu Lainnya →
-// "Log Aktivitas"). Melengkapi SampahModule.tsx yang sudah lebih dulu ada —
-// keduanya satu task (T-09), tapi sengaja dua file terpisah (bukan digabung
-// jadi 1 modul bertab) karena PRD §4.1 menulisnya sebagai 2 menu berbeda di
-// grup "Lainnya", dan datanya juga berasal dari tabel berbeda (`activity_logs`
-// vs `products`/`transactions` yang `deleted_at IS NOT NULL`).
+// Modul Log Aktivitas, read-only. Dibuat terpisah dari SampahModule.tsx karena datanya
+// berasal dari tabel activity_logs, bukan dari produk dan transaksi yang dihapus.
 //
-// Akses: admin+supervisor — SAMA dengan SampahModule.tsx (migration 015),
-// bukan admin-only seperti PRD §5 asli. Alasannya konsisten dengan Sampah:
-// kedua menu ini satu paket audit/administrasi yang sudah dikonfirmasi
-// pemilik project dibuka untuk supervisor juga (lihat komentar header
-// migration 015 & entri sesi #10 di PROGRESS.md). RLS `activity_logs` sendiri
-// SUDAH admin+supervisor sejak migration 015 (bagian kedua migration itu,
-// bukan cuma RPC Sampah) — jadi halaman ini cuma menyamakan gate UI dengan
-// apa yang backend sudah izinkan, tidak melonggarkan apa pun sendiri.
+// Akses: admin dan supervisor, sama dengan SampahModule.tsx (migration 015). RLS
+// activity_logs sudah membatasi aksesnya, jadi layar ini hanya menyamakan gate UI.
 //
-// Read-only murni (lihat catatan header hooks/useActivityLogs.ts) — tidak ada
-// aksi tulis di halaman ini sama sekali, beda dengan SampahModule.tsx yang
-// punya tombol Pulihkan.
-//
-// Filter: entitas (Semua/Transaksi/Produk), aksi (multi-pilih, daftar dari
-// ACTIVITY_ACTION_LABEL), user pelaku (dropdown dari useActivityLogUsers),
-// dan rentang tanggal (client-side — tabel activity_logs untuk toko kecil ini
-// diperkirakan tidak akan sebesar transactions, jadi filter tanggal tidak
-// perlu dikirim ke query seperti LaporanModule.tsx; kalau nanti baris makin
-// banyak, pertimbangkan pindahkan ke server-side).
+// Filter tanggal dilakukan di client. Tabel ini diperkirakan tidak besar. Kalau barisnya
+// bertambah banyak, pindahkan filter tanggal ke server.
 
 import { useMemo, useState } from "react";
 import { AlertCircle, ClipboardList, Loader2, ShieldAlert } from "lucide-react";
@@ -82,11 +63,8 @@ function formatDateTime(isoString: string): string {
   }).format(new Date(isoString));
 }
 
-// Ringkasan `meta` (jsonb bebas per aksi — bentuknya beda-beda tergantung RPC
-// yang menulis) jadi 1 baris teks kecil di bawah label aksi. Sengaja tidak
-// coba tampilkan SEMUA isi meta sebagai JSON mentah (tidak enak dibaca kasir
-// non-teknis) — cukup ambil field yang paling sering relevan kalau ada, sisanya
-// diamkan. Kalau field yang dicari tidak ada, baris ini kosong saja, bukan error.
+// Ringkasan meta (jsonb yang bentuknya beda per aksi) ditampilkan satu baris kecil.
+// Field yang tidak ada dilewati tanpa error.
 function summarizeMeta(meta: Record<string, unknown> | null): string | null {
   if (!meta) return null;
 
@@ -96,8 +74,7 @@ function summarizeMeta(meta: Record<string, unknown> | null): string | null {
     typeof meta.receipt_no === "string" ? meta.receipt_no : null;
   const sku = typeof meta.sku === "string" ? meta.sku : null;
 
-  // ── TAMBAHAN (migration 040) ── Log kas masuk/keluar/batal membawa
-  // `movement_id`: tampilkan nominal & kategori supaya terbaca tanpa membuka detail.
+  // Log kas membawa movement_id (migration 040): tampilkan nominal dan kategori.
   const isCashLog = typeof meta.movement_id === "string";
   const amountText =
     isCashLog && typeof meta.amount === "number"
@@ -127,8 +104,7 @@ const chipToneClass: Record<ReturnType<typeof activityActionTone>, string> = {
 
 export default function LogAktivitasModule() {
   const { user, isLoading: isAuthLoading } = useAuth();
-  // ── REVISI (migration 028/030) ── `user?.role` (string admin/supervisor)
-  // sudah dihapus, diganti permission dinamis "log_aktivitas".
+  // Izin dinamis "log_aktivitas" (migration 028/030), bukan role string.
   const canAccessActivityLogs = hasPermission(user, "log_aktivitas");
 
   const [entityFilter, setEntityFilter] = useState<ActivityLogEntity | "all">(
@@ -157,10 +133,8 @@ export default function LogAktivitasModule() {
     );
   }
 
-  // Filter tanggal diterapkan di client (lihat catatan header) — dibandingkan
-  // sebagai tanggal WIB, pola sama dengan dateKey() di hooks/useDashboard.ts,
-  // supaya baris jam 00:00–06:59 WIB (dini hari) tidak salah masuk ke tanggal
-  // sebelumnya akibat created_at tersimpan sebagai UTC.
+  // Tanggal dibandingkan sebagai tanggal WIB (sama dengan dateKey di useDashboard.ts),
+  // supaya baris dini hari tidak masuk ke tanggal sebelumnya.
   const filteredLogs = useMemo(() => {
     if (!dateStart && !dateEnd) return logs;
 
@@ -193,9 +167,7 @@ export default function LogAktivitasModule() {
     setDateEnd("");
   }
 
-  // Sama seperti SampahModule.tsx: cabang loading-auth sendiri, DITARUH
-  // SETELAH semua hook dipanggil (Rules of Hooks) supaya tidak mengulang bug
-  // "kedipan" yang sudah diperbaiki di modul itu sebelum ini dibuat.
+  // Loading auth dicek setelah semua hook dipanggil (Rules of Hooks).
   if (isAuthLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-zinc-100 dark:bg-zinc-950">
@@ -223,19 +195,6 @@ export default function LogAktivitasModule() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 dark:bg-zinc-950 md:p-6">
-      <div className="mb-4">
-        <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-          Administrasi
-        </p>
-
-        <h2 className="text-2xl font-semibold tracking-tight">Log Aktivitas</h2>
-
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Riwayat aksi sensitif — void, retur, opname/penyesuaian stok, hapus &
-          pulihkan produk atau transaksi — beserta pelaku dan waktunya.
-        </p>
-      </div>
-
       <div className="mb-4 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>

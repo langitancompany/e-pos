@@ -26,6 +26,14 @@ begin
   values ('TES-HB-2', 'TES Jasa Biasa', 'JASA', true, 3000)
   returning id into v_plain;
 
+  -- Sejak migration 052 produk wajib terpasang di outlet transaksi. Tanpa login,
+  -- transaksi masuk ke outlet aktif pertama, jadi pasang di semua outlet aktif.
+  insert into e_pos.product_branches (product_id, branch_id)
+  select p.id, b.id
+    from (values (v_prod), (v_plain)) as p(id)
+   cross join e_pos.branches b
+   where b.is_active;
+
   -- 1. Produk non JASA tidak boleh harga bebas
   v_ok := false;
   begin

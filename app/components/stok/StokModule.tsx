@@ -1,30 +1,13 @@
 "use client";
 
-// ── REVISI (Fase 1 perbaikan Stok & Opname) ── Modul Stok & Opname (PRD §17 T-05
-// + §4.3 "Mutasi stok"). Sebelumnya satu layar berisi riwayat mutasi saja; kini
-// jadi "shell" tipis dengan empat tab (pola yang sama dengan PengaturanModule):
-//   1. Stok Saat Ini  — StokSaatIniTab.tsx   (stok, minimum, status, nilai persediaan)
-//   2. Barang Masuk   — BarangMasukTab.tsx   (penerimaan barang: supplier, nota, harga beli)
-//   3. Sesi Opname    — OpnameTab.tsx        (daftar sesi + layar hitung)
-//   4. Riwayat Mutasi — StokRiwayatTab.tsx   (kartu stok: sebelum/sesudah, filter, paging)
-// Modal Opname / Penyesuaian dipindah ke AdjustStockModal.tsx tanpa perubahan alur.
+// Modul Stok & Opname dengan empat tab: Stok Saat Ini, Barang Masuk, Sesi Opname,
+// dan Riwayat Mutasi. Modal opname dan penyesuaian ada di AdjustStockModal.tsx.
 //
-// State filter & halaman riwayat dipegang di sini (bukan di tab) supaya tidak
-// hilang saat pindah tab, dan supaya tombol "Riwayat" di tab Stok Saat Ini bisa
-// membuka tab Riwayat langsung terfilter ke produk tersebut.
+// Filter dan halaman riwayat disimpan di sini, bukan di tab, supaya tidak hilang
+// saat pindah tab. Tombol "Riwayat" di Stok Saat Ini membuka tab Riwayat terfilter.
 //
-// Akses (tidak berubah dari sebelumnya):
-//   - Seluruh modul digate izin Lihat `stok`; tombol opname digate `stok:edit`
-//     (migration 031). Yang benar-benar mengikat tetap RLS + cek izin di RPC
-//     `adjust_stock`, bukan layar blokir di bawah.
-//
-// Fase 2: tab "Sesi Opname" (OpnameTab.tsx) — opname berbentuk sesi: hitung/scan
-// banyak produk, tinjau selisih, lalu terapkan sekaligus. Tombol "Penyesuaian
-// Cepat" di header tetap ada untuk koreksi satu produk tanpa sesi.
-//
-// Fase 3: tab "Barang Masuk" (BarangMasukTab.tsx), cetak lembar hitung &
-// ekspor Excel hasil opname (OpnameSessionDetail), ekspor daftar Stok Saat Ini,
-// dan stok awal produk baru yang kini tercatat otomatis sebagai mutasi.
+// Akses: modul digate izin `stok`, opname digate `stok:edit` (migration 031).
+// Yang benar-benar mengikat tetap RLS dan cek izin di RPC adjust_stock, bukan layar blokir ini.
 
 import { useCallback, useState } from "react";
 import {
@@ -109,10 +92,10 @@ export default function StokModule() {
     refetch: refetchProducts,
   } = useProducts({ includeInactive: true });
 
-  // ── REVISI (migration 028/030) ── izin dinamis "stok", bukan role string.
+  // Izin dinamis "stok" (migration 028/030), bukan role string.
   const canViewStock = hasPermission(user, "stok");
-  // ── (migration 031) ── opname/penyesuaian punya gate sendiri: role bisa saja
-  // boleh melihat stok TANPA boleh mengubahnya.
+  // Opname dan penyesuaian punya gate sendiri (migration 031): role boleh melihat
+  // stok tanpa boleh mengubahnya.
   const canAdjustStock = hasPermissionAction(user, "stok", "edit");
 
   const handleFiltersChange = (partial: Partial<RiwayatFilters>) => {
@@ -154,7 +137,7 @@ export default function StokModule() {
     refetchMovements();
   }, [refetchProducts, refetchMovements]);
 
-  // ---------------- Layar blokir untuk role tanpa akses ----------------
+  // Layar blokir untuk role tanpa akses.
   if (!isAuthLoading && !canViewStock) {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-zinc-100 p-6 text-center dark:bg-zinc-950">
@@ -172,20 +155,8 @@ export default function StokModule() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 md:p-6">
-      <div className="mb-5 flex flex-col justify-between gap-4 md:flex-row md:items-start">
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Alat Kasir
-          </p>
-          <h2 className="text-xl font-semibold tracking-tight">
-            Stok & Opname
-          </h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Pantau stok setiap produk dan telusuri semua perubahannya —
-            penjualan, retur, void, opname, dan penyesuaian manual.
-          </p>
-        </div>
-
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <TabSwitcher tabs={TABS} value={activeTab} onChange={setActiveTab} />
         {canAdjustStock && (
           <Button
             type="button"
@@ -197,14 +168,6 @@ export default function StokModule() {
           </Button>
         )}
       </div>
-
-      {/* Tab switcher — gaya "segmented control" yang sama dengan menu Pengaturan. */}
-      <TabSwitcher
-        tabs={TABS}
-        value={activeTab}
-        onChange={setActiveTab}
-        className="mb-4"
-      />
 
       {activeTab === "saat_ini" && (
         <StokSaatIniTab

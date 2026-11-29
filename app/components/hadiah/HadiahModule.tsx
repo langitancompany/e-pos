@@ -1,18 +1,9 @@
 "use client";
 
-// ── TAMBAHAN (migration 044) ── Modul Hadiah & Oleh-oleh.
+// Hadiah & Oleh-oleh (migration 044). Barang keluar tanpa penjualan dicatat sebagai
+// beban hadiah sebesar harga modal, supaya tidak hilang sebagai selisih opname.
 //
-// Kebiasaan pondok: tamu (terutama tamu besar yang diminta Bapak Kiyai, atau
-// tamu toko) diberi oleh-oleh dari produk toko. Barang keluar tanpa penjualan,
-// jadi harus tercatat sebagai pengeluaran (BEBAN HADIAH) sebesar harga modal —
-// bukan hilang sebagai selisih opname.
-//
-// Layar ini: ringkasan beban per periode, daftar hadiah, catat hadiah baru
-// (stok berkurang + mutasi "Hadiah" di Riwayat Mutasi + Log Aktivitas), detail,
-// pembatalan, dan ekspor Excel untuk pembukuan.
-//
-// Akses: izin modul `hadiah` (Lihat / Tambah / Hapus). Yang benar-benar
-// mengikat tetap RLS + cek izin di RPC give_gift / void_gift.
+// Akses: izin modul `hadiah`. Yang mengikat tetap RLS dan cek izin di RPC give_gift / void_gift.
 
 import { useMemo, useState } from "react";
 import {
@@ -160,7 +151,7 @@ export default function HadiahModule() {
     };
   }, [gifts]);
 
-  // ---------------- Layar blokir untuk user tanpa akses ----------------
+  // Layar blokir untuk user tanpa akses.
   if (!isAuthLoading && !canView) {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-zinc-100 p-6 text-center dark:bg-zinc-950">
@@ -184,33 +175,6 @@ export default function HadiahModule() {
   
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 md:p-6">
-      <div className="mb-5 flex flex-col justify-between gap-4 md:flex-row md:items-start">
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Alat Kasir
-          </p>
-          <h2 className="text-xl font-semibold tracking-tight">
-            Hadiah & Oleh-oleh
-          </h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Catat produk toko yang diberikan sebagai oleh-oleh/hadiah untuk
-            tamu atau Bapak Kiyai. Stok berkurang otomatis dan nilainya
-            tercatat sebagai beban hadiah (harga modal).
-          </p>
-        </div>
-
-        {view.kind === "list" && canCreate && (
-          <Button
-            type="button"
-            onClick={() => setView({ kind: "form" })}
-            size="lg"
-          >
-            <Plus className="h-4 w-4" />
-            Catat Hadiah
-          </Button>
-        )}
-      </div>
-
       {view.kind === "form" && (
         <GiftForm
           products={products}
@@ -234,7 +198,6 @@ export default function HadiahModule() {
 
       {view.kind === "list" && (
         <div>
-          {/* Filter periode */}
           <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <TabSwitcher
               tabs={PERIOD_OPTIONS}
@@ -264,6 +227,16 @@ export default function HadiahModule() {
                     fullWidth={false}
                   />
                 </>
+              )}
+
+              {canCreate && (
+                <Button
+                  type="button"
+                  onClick={() => setView({ kind: "form" })}
+                >
+                  <Plus className="h-4 w-4" />
+                  Catat Hadiah
+                </Button>
               )}
 
               <Button
@@ -340,7 +313,6 @@ export default function HadiahModule() {
             ))}
           </div>
 
-          {/* Daftar */}
           <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
             {isLoading ? (
               <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500">

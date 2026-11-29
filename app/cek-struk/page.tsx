@@ -61,6 +61,7 @@ function methodLabel(method: string | null): string {
   const labels: Record<string, string> = {
     CASH: "Tunai",
     DIGITAL: "Digital",
+    TRANSFER: "QRIS/Transfer",
     TEMPO: "Piutang",
     // Fallback untuk baris lama yang belum termigrasi (migration 034).
     BANK_TRANSFER: "Digital",

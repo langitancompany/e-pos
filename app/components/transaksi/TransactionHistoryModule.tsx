@@ -1,16 +1,10 @@
 "use client";
 
-// ── KOREKSI ── DUMMY_TRANSACTIONS dihapus, diganti data asli via hook useTransactions().
-// Penyesuaian penting terhadap RPC create_transaction yang sudah dicek langsung ke database:
-// - Status asli dari DB adalah 'PAID' (huruf besar), BUKAN 'selesai' seperti PRD §6.
-//   normalizeStatus() di bawah menerjemahkan 'PAID' -> kelompok "selesai" untuk tampilan,
-//   sekaligus tetap siap menerima 'retur_sebagian'/'retur_penuh'/'void' kalau backend
-//   RPC retur/void sudah dibuat (belum ada saat ini).
-// - Metode pembayaran & nominal diambil dari tabel `payments` (join), bukan dari `transactions`
-//   langsung — kolom itu memang tidak ada di `transactions`.
-// - Nomor struk asli formatnya LCO-STR/{yy}/{mm}/{urutan} (reset bulanan), ditampilkan apa adanya.
-// - Tombol "Lihat Detail & Cetak" SENGAJA belum aktif — detail modal, cetak struk ulang, dan
-//   retur/void perlu RPC backend yang belum ada, jadi disiapkan sebagai increment berikutnya.
+// Status asli dari DB adalah 'PAID' (bukan 'selesai' seperti di PRD). normalizeStatus()
+// memetakannya ke kelompok "selesai".
+// Metode bayar dan nominal diambil dari tabel `payments` (join), karena tidak ada di `transactions`.
+// Nomor struk formatnya LCO-STR/{yy}/{mm}/{urutan} (reset bulanan), ditampilkan apa adanya.
+// Tombol "Lihat Detail & Cetak" belum aktif: butuh RPC detail, cetak ulang, retur, dan void.
 
 import { useMemo, useState } from "react";
 import { Search, Eye, AlertTriangle, Loader2, Inbox } from "lucide-react";
@@ -31,18 +25,12 @@ const TABS: { label: string; group: StatusGroup | "Semua" }[] = [
   { label: "Void", group: "void" },
 ];
 
-/**
- * Status mentah dari database belum tentu sama dengan enum PRD §6 (lihat catatan di atas).
- * Fungsi ini satu-satunya tempat pemetaan status -> kelompok tampilan, supaya kalau nanti
- * RPC retur/void sudah ada dan nilainya berubah, cukup diperbarui di sini saja.
- */
+/** Satu-satunya tempat pemetaan status ke kelompok tampilan. Kalau nilai status RPC retur/void berubah, cukup ubah di sini. */
 function normalizeStatus(rawStatus: string): StatusGroup {
   const value = rawStatus.toUpperCase();
 
   if (value === "PAID" || value === "SELESAI") return "selesai";
-  // ── KOREKSI ── Nilai asli dari database adalah 'RETURN' (lihat migration
-  // 004_return_and_void.sql), belum pernah tercocokkan di sini karena sebelum modul
-  // Retur dikerjakan, status ini tidak pernah benar-benar muncul dari RPC manapun.
+  // Status 'RETURN' dari database (migration 004_return_and_void.sql).
   if (
     value === "RETURN" ||
     value === "RETUR_SEBAGIAN" ||
@@ -99,7 +87,7 @@ function formatDate(isoString: string): string {
   }).format(new Date(isoString));
 }
 
-/** Gabungkan metode dari semua baris payments (biasanya 1, tapi split payment fase 1.1 bisa >1). */
+/** Gabungkan metode dari semua baris payments (biasanya satu, lebih dari satu kalau split payment). */
 function formatPaymentMethods(transaction: TransactionListItem): string {
   if (transaction.payments.length === 0) return "-";
 
@@ -134,42 +122,23 @@ export default function TransactionHistoryModule() {
 
   return (
     <div className="h-full flex flex-col bg-zinc-100 dark:bg-zinc-950 p-4 md:p-6 text-zinc-900 dark:text-zinc-100 overflow-hidden">
-      <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Utama
-          </p>
-          <h2 className="text-xl font-semibold tracking-tight">
-            Riwayat Transaksi
-          </h2>
-          <p className="text-xs text-zinc-500 mt-1">
-            Daftar penjualan, retur, dan pembatalan (void).
-          </p>
-        </div>
-
-        <div className="flex flex-col md:flex-row gap-3">
-          <div className="relative w-full md:w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-            <input
-              type="text"
-              placeholder="Cari no. struk atau pelanggan..."
-              className="w-full pl-9 pr-4 py-2 bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-md focus:outline-none focus:border-lco-teal focus:ring-2 focus:ring-lco-teal transition-colors duration-150 text-sm font-mono"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <TabSwitcher
+          tabs={TABS.map((tab) => ({ key: tab.group, label: tab.label }))}
+          value={activeTab}
+          onChange={setActiveTab}
+        />
+        <div className="relative w-full md:w-64">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+          <input
+            type="text"
+            placeholder="Cari no. struk atau pelanggan..."
+            className="w-full pl-9 pr-4 py-2 bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-md focus:outline-none focus:border-lco-teal focus:ring-2 focus:ring-lco-teal transition-colors duration-150 text-sm font-mono"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
         </div>
       </div>
-
-      {/* Tab status — gaya "segmented control", konsisten dengan tab switcher
-          di PengaturanModule.tsx: dibungkus satu kontainer beruas supaya
-          kelihatan seperti sekelompok tombol, bukan teks bergaris bawah. */}
-      <TabSwitcher
-        tabs={TABS.map((tab) => ({ key: tab.group, label: tab.label }))}
-        value={activeTab}
-        onChange={setActiveTab}
-        className="mb-4"
-      />
 
       {error && (
         <div className="mb-4 flex items-start gap-3 rounded-md border border-lco-coral/30 bg-lco-coral/10 p-4 text-sm text-lco-coral">
@@ -270,7 +239,7 @@ export default function TransactionHistoryModule() {
                       </span>
                     </td>
                     <td className="px-5 py-4">
-                      {/* ── TAMBAHAN (T-02) ──  Label badge "Piutang" */}
+                      {/* Badge Piutang */}
                       <div className="flex flex-col items-start gap-1.5">
                         <span
                           className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${statusColorClass(group)}`}

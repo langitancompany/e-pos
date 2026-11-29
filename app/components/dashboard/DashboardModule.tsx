@@ -1,63 +1,16 @@
 "use client";
 
-// ── PENGGANTI STUB (T-06) ── Modul Dashboard (PRD §17 T-06 + §4.8).
-// Konsumen tunggal hooks/useDashboard.ts. Semua agregat dihitung di hook —
-// komponen ini murni penyaji, tidak melakukan query apa pun sendiri.
+// Modul Dashboard. Semua agregat dihitung di hooks/useDashboard.ts, file ini hanya menampilkan.
+// Susunan: hero (jam dan sapaan), stat hari ini dan bulan berjalan, grafik omzet dan kategori,
+// lalu Action List (stok menipis, piutang jatuh tempo, shift belum ditutup).
 //
-// Susunan mengikuti pola `HeroSection` + `Dashboard` + `ActionList` (§4.8):
-//   1. Hero    — tanggal & jam real-time (font-mono), sapaan, tombol muat ulang.
-//   2. Stat    — 4 kartu hari ini + 3 kartu bulan berjalan.
-//   3. Grafik  — bar omzet 7/30 hari + pie kategori terlaris (recharts).
-//   4. Action  — stok menipis / piutang jatuh tempo / shift belum ditutup,
-//                tiap baris bisa diklik menuju modul terkait.
-//
-// ═══════════════════════════════════════════════════════════════════════════════
-// KEPUTUSAN TAMPILAN — WAJIB DIBACA SEBELUM MENGUBAH
-// ═══════════════════════════════════════════════════════════════════════════════
-//
-// 1. JAM REAL-TIME TIDAK DI-RENDER SAAT SSR. Komponen ini memang sudah dipanggil
-//    dengan `dynamic(..., { ssr: false })` di app/page.tsx, tapi jam tetap dimulai
-//    dari state `null` dan baru diisi di useEffect. Alasannya: jam yang dirender
-//    langsung akan berbeda antara render pertama dan detik berikutnya, dan pola
-//    "isi setelah mount" ini yang aman kalau suatu saat dynamic import-nya diubah.
-//
-// 2. TOGGLE 7/30 HARI TIDAK MEMANGGIL ULANG DATABASE. Hook selalu mengirim 30
-//    titik; tombol di sini hanya memotong array. Lihat keputusan #5 di
-//    hooks/useDashboard.ts — ini sengaja, supaya ganti rentang terasa instan.
-//
-// 3. WARNA GRAFIK MEMAKAI TOKEN TEMA, BUKAN PALET BAWAAN RECHARTS. Recharts perlu
-//    nilai warna sebagai string (bukan class Tailwind), jadi hex-nya ditulis di
-//    konstanta `CHART_COLORS` di bawah — nilainya HARUS sama persis dengan
-//    variabel di app/globals.css (§16.2). Kalau tema berubah, ubah di dua tempat.
-//    Ini satu-satunya tempat di modul ini yang boleh memuat hex.
-//
-// 4. ANGKA NEGATIF DITULIS MERAH CORAL. Omzet harian bisa negatif kalau di hari
-//    itu nilai retur melebihi penjualan — itu kondisi nyata, bukan bug, jadi
-//    ditampilkan apa adanya alih-alih dipaksa nol.
-//
-// 5. CHART TIDAK PERNAH DI-UNMOUNT SETELAH DATA PERTAMA KALI ADA (fix layout
-//    shift). Sebelumnya `isLoading ? <spinner ukuran beda> : <div className="h-64">
-//    <ResponsiveContainer>...`  — ini membongkar total elemen chart tiap kali
-//    refetch, dan ResponsiveContainer butuh siklus ekstra untuk mengukur ulang
-//    dirinya lewat ResizeObserver saat di-mount lagi. Proses remeasure inilah
-//    yang bikin hero section "terdorong" naik/turun tiap klik Muat Ulang.
-//    Solusinya: state `hasLoadedOnce` membedakan dua kondisi —
-//      - Loading PERTAMA KALI (belum pernah ada data): tampilkan skeleton
-//        placeholder dengan tinggi yang SAMA PERSIS dengan chart aslinya
-//        (h-64 / h-48), supaya tidak ada reflow begitu chart asli terpasang.
-//      - Loading saat REFETCH (sudah pernah ada data): chart TIDAK dibongkar.
-//        Data lama tetap tampil, cuma diredupkan dikit + overlay spinner kecil
-//        di tengahnya. ResponsiveContainer tidak pernah unmount lagi setelah
-//        titik ini, jadi tidak ada remeasure yang memicu layout shift.
-//    Pola yang sama diterapkan di tiga tempat: bar chart, pie chart, dan
-//    Action List — ketiganya sebelumnya punya masalah identik.
-//
-// Yang SENGAJA belum ada di sini (bukan bug, scope task lain):
-// - Notifikasi push FCM untuk isi Action List — "Jangan dulu" eksplisit (fase 1.1).
-// - Filter tanggal custom & export — itu modul Laporan (T-08).
-// - Penyembunyian kartu per role — permission matrix §5 adalah scope T-10.
-//   Dashboard sendiri memang boleh dilihat SEMUA role (§5 baris `dashboard`),
-//   dan isi Action List sudah otomatis menyesuaikan role lewat RLS.
+// Yang perlu diingat sebelum mengubah:
+// 1. Jam diisi di useEffect, bukan saat render pertama, supaya tidak beda antara server dan klien.
+// 2. Toggle 7/30 hari hanya memotong array, tidak query ulang (lihat useDashboard.ts).
+// 3. Warna grafik harus sama dengan app/globals.css. Recharts butuh string warna, jadi hex ada di CHART_COLORS.
+// 4. Omzet harian yang negatif (retur lebih besar dari penjualan) ditampilkan merah apa adanya.
+// 5. Chart tidak di-unmount saat refetch, supaya layout tidak bergeser. Loading pertama memakai
+//    skeleton dengan tinggi yang sama. Pola ini dipakai di bar chart, pie chart, dan Action List.
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -98,30 +51,17 @@ import { formatRupiah } from "@/lib/pos/cartLogic";
 import Button from "@/app/components/ui/Button";
 import Chip from "@/app/components/ui/Chip";
 
-/**
- * Hex tema LCO Flat — HARUS sama dengan app/globals.css §16.2.
- * Recharts tidak bisa memakai class Tailwind, jadi ini pengecualian yang
- * disengaja terhadap larangan hardcode hex.
- */
+/** Hex tema LCO Flat. Harus sama dengan app/globals.css. Recharts tidak bisa memakai class Tailwind. */
 const CHART_COLORS = {
   teal: "#49bfb4",
   green: "#124540",
   coral: "#f4435e",
-  // ── KOREKSI (theme-guide.md §7) ── Sebelumnya "#e4e596" (kuning pucat,
-  // tidak match hex manapun di app/globals.css) — token resmi lco-mustard
-  // adalah #E45742. Nilai lama membuat grafik & pie diam-diam memakai warna
-  // di luar 5 palet resmi (pelanggaran §0.1) tanpa ada yang sadar karena
-  // hasilnya masih "kelihatan oranye-ish".
+  // Kuning lama tidak ada di palet resmi. Token resmi lco-mustard adalah #E45742.
   mustard: "#E45742",
   zinc: "#a1a1aa",
 } as const;
 
-/**
- * Urutan warna irisan pie saat kategori tidak punya warna sendiri di database.
- * Urutan mengikuti CHART_SERIES di theme-guide.md §7 (green → teal → mustard
- * → coral, zinc terakhir khusus label/"Lainnya") supaya konsisten dengan
- * palet chart resmi di seluruh app, bukan urutan teal-dulu yang sebelumnya.
- */
+/** Urutan warna irisan pie kalau kategori tidak punya warna sendiri. Mengikuti CHART_SERIES di theme-guide §7. */
 const PIE_FALLBACK = [
   CHART_COLORS.green,
   CHART_COLORS.teal,
@@ -145,14 +85,11 @@ interface DashboardModuleProps {
    * diberikan, kartunya tetap tampil tapi tidak bisa diklik.
    */
   onNavigate?: (menu: DashboardTargetMenu) => void;
-  // ── TAMBAHAN (Kasir full-screen) ── Prop TERPISAH dari onNavigate, sengaja
-  // tidak numpang di union DashboardTargetMenu ("stok"|"riwayat"|"kas" saja,
-  // lihat ActionGroup di hooks/useDashboard.ts) — supaya tidak perlu ubah
-  // tipe itu (dan hook-hook lain yang menurunkannya) cuma demi satu tombol.
+  // Prop terpisah dari onNavigate, supaya tipe menu di useDashboard.ts tidak perlu diubah.
   onOpenKasir?: () => void;
 }
 
-// ── Util tampilan ────────────────────────────────────────────────────────────
+// Util tampilan.
 
 function greeting(hour: number): string {
   if (hour < 11) return "Selamat pagi";
@@ -178,13 +115,7 @@ function severityTextClass(severity: ActionSeverity): string {
   }
 }
 
-/**
- * ── TAMBAHAN (theme-guide.md §2 & §6.2) ── Badge count di header ActionCard.
- * Aturan §2 wajib: "danger" harus solid (coral solid + teks putih), "warning"
- * harus soft (tint + border, BUKAN solid fill) — dua warna itu berdekatan hue
- * jadi solid-vs-soft ini satu-satunya cara membedakan error vs warning tanpa
- * nambah warna baru. "info"/default pakai gaya soft teal biasa.
- */
+/** Badge count di ActionCard. Danger harus solid, warning harus soft (theme-guide §2 dan §6.2). */
 function severityBadgeClass(severity: ActionSeverity): string {
   switch (severity) {
     case "danger":
@@ -228,9 +159,7 @@ function actionCta(kind: ActionGroup["kind"]): string {
   }
 }
 
-// ── Overlay loading kecil untuk refetch (fix layout shift, keputusan #5) ─────
-// Dipakai di atas konten yang SUDAH pernah tampil, jadi tidak pernah membongkar
-// elemen di baliknya — cuma menumpuk spinner tipis dengan `absolute inset-0`.
+// Overlay spinner kecil saat refetch, ditumpuk di atas konten yang sudah tampil.
 function RefetchOverlay() {
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center rounded-md bg-white/60 backdrop-blur-[1px] dark:bg-zinc-950/60">
@@ -239,7 +168,7 @@ function RefetchOverlay() {
   );
 }
 
-// ── Kartu stat ───────────────────────────────────────────────────────────────
+// Kartu stat.
 
 function StatCard({
   label,
@@ -255,12 +184,7 @@ function StatCard({
   hint?: string;
 }) {
   return (
-    // ── PERUBAHAN (theme-guide.md §6.4) ── Sebelumnya `bg-white dark:bg-zinc-950`
-    // polos — dokumen tema secara eksplisit menyebut kartu ringkasan/statistik
-    // Dashboard sebagai kandidat wash brand tipis (§6.4, poin "Card
-    // ringkasan/statistik"). Opacity rendah (/5, /10) dipakai karena kartu ini
-    // berulang (4-7 per layar) — wash lebih berani disediakan untuk elemen
-    // besar/tunggal, bukan grid yang diulang (lihat catatan panduan di §6.4).
+    // Background wash tipis untuk kartu ringkasan (theme-guide §6.4). Opacity rendah karena kartu ini berulang.
     <div className="rounded-xl border border-lco-teal/20 bg-lco-teal/5 p-4 dark:bg-lco-teal/10">
       <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
         <Icon className="h-3.5 w-3.5" />
@@ -276,11 +200,7 @@ function StatCard({
   );
 }
 
-// ── Kartu stat versi "kaca" untuk di dalam hero gradient ───────────────────
-// Sengaja komponen terpisah dari StatCard (bukan varian prop) — background,
-// border, dan warna teks defaultnya dibuat untuk kontras di atas gradient
-// lco-green→lco-teal (§4.1), beda total dari StatCard yang didesain untuk
-// wash tipis di atas background halaman biasa (§6.4).
+// Kartu stat versi kaca untuk hero gradient. Dibuat terpisah dari StatCard karena kontrasnya beda.
 function HeroStat({
   label,
   value,
@@ -347,7 +267,7 @@ function ChartTooltip({
   );
 }
 
-// ── Kartu Action List ────────────────────────────────────────────────────────
+// Kartu Action List.
 
 function ActionCard({
   group,
@@ -412,7 +332,7 @@ function ActionCard({
   );
 }
 
-// ── Modul ────────────────────────────────────────────────────────────────────
+// Komponen utama.
 
 export default function DashboardModule({
   onNavigate,
@@ -432,8 +352,7 @@ export default function DashboardModule({
 
   const [range, setRange] = useState<ChartRange>(7);
 
-  // Jam real-time. Dimulai null supaya tidak ada selisih antara render pertama
-  // dan detik berikutnya (lihat keputusan #1 di header).
+  // Jam dimulai null agar render pertama sama dengan server (lihat keputusan #1).
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
@@ -442,21 +361,15 @@ export default function DashboardModule({
     return () => clearInterval(timer);
   }, []);
 
-  // ── TAMBAHAN (fix layout shift, keputusan #5) ── Menandai apakah data
-  // pertama kali sudah pernah berhasil dimuat. Sekali `true`, tidak pernah
-  // kembali `false` lagi — jadi refetch berikutnya (klik "Muat Ulang") tidak
-  // akan membongkar chart, hanya menumpuk overlay spinner tipis di atasnya.
+  // Menandai bahwa data pertama sudah pernah dimuat. Setelah true tidak kembali false.
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   useEffect(() => {
     if (!isLoading) setHasLoadedOnce(true);
   }, [isLoading]);
 
-  // Loading yang dimaksud "pertama kali, belum ada apa-apa untuk ditampilkan".
-  // Hanya kondisi INI yang boleh mengganti chart dengan skeleton kosong.
+  // Skeleton hanya untuk loading pertama. Refetch tetap menampilkan chart lama dengan overlay.
   const isInitialLoading = isLoading && !hasLoadedOnce;
-  // Loading di atas data yang sudah ada (refetch) — chart tetap terpasang,
-  // cuma dapat overlay spinner tipis (lihat RefetchOverlay).
   const isRefetching = isLoading && hasLoadedOnce;
 
   // Potong deret harian sesuai rentang yang dipilih — tanpa query ulang.
@@ -505,22 +418,8 @@ export default function DashboardModule({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-zinc-100 p-4 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 md:p-6">
-      {/* ---------------- Hero: tanggal & jam real-time ---------------- */}
-      {/* ── FIX (layout shift: hero tersusut & terpotong) ── Root wrapper di atas
-          adalah `flex flex-col overflow-y-auto` (lihat baris return utama). Div
-          Hero ini punya `overflow-hidden` untuk membungkus lingkaran dekoratif —
-          tapi menurut spesifikasi Flexbox, begitu sebuah flex-item diberi
-          `overflow` selain `visible`, ukuran minimum otomatisnya berubah jadi 0
-          (bukan konten intrinsiknya). Akibatnya, saat total tinggi konten
-          (setelah chart & action list asli dimuat) melebihi tinggi kontainer,
-          Hero — satu-satunya section dengan overflow-hidden langsung di
-          wrapper-nya — jadi satu-satunya yang "boleh" disusutkan algoritma flex,
-          alih-alih membiarkan kontainer luar yang scroll (overflow-y-auto) yang
-          menangani kelebihan tinggi seperti seharusnya. Karena Hero sendiri
-          overflow-hidden, bagian yang tidak muat itu ke-crop — persis gejala
-          "hero terdorong ke atas & terpotong". `shrink-0` mengunci Hero supaya
-          selalu memakai tinggi konten aslinya dan mengecualikannya dari
-          perhitungan shrink flex. */}
+      {/* Hero: tanggal dan jam. */}
+      {/* Root hero: tinggi dikunci supaya tidak terdorong saat refetch. */}
       <div className="relative mb-6 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-lco-green to-lco-teal px-5 py-6 text-white md:px-8 md:py-7">
         <div
           aria-hidden
@@ -574,10 +473,7 @@ export default function DashboardModule({
           </div>
 
           <div className="flex items-center gap-3">
-            {/* ── TAMBAHAN (Kasir full-screen) ── Satu dari 2 jalan masuk
-                satu-satunya ke Kasir sekarang (yang lain: tombol di Header).
-                Ditaruh paling menonjol di Hero karena ini aksi paling sering
-                dipakai kasir begitu login. */}
+            {/* Tombol Buka Kasir, salah satu dari dua jalan masuk ke Kasir. */}
             {onOpenKasir && (
               <button
                 onClick={onOpenKasir}
@@ -649,7 +545,7 @@ export default function DashboardModule({
         </div>
       )}
 
-      {/* ---------------- Stat bulan berjalan ---------------- */}
+      {/* Stat bulan berjalan. */}
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
         Bulan {monthLabel}
       </p>
@@ -674,7 +570,7 @@ export default function DashboardModule({
         />
       </div>
 
-      {/* ---------------- Grafik ---------------- */}
+      {/* Grafik. */}
       <div className="mb-6 grid grid-cols-1 gap-3 lg:grid-cols-3">
         {/* Bar: omzet harian */}
         <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 lg:col-span-2">
@@ -706,10 +602,7 @@ export default function DashboardModule({
             </div>
           </div>
 
-          {/* ── FIX (keputusan #5) ── Sebelumnya `isLoading ? spinner-h64 :
-              <div className="h-64">chart</div>` — chart dibongkar total tiap
-              refetch. Sekarang skeleton HANYA di loading pertama kali; setelah
-              itu chart tetap terpasang selamanya dan cuma dapat overlay. */}
+          {/* Skeleton saat loading pertama, chart saat sudah ada data. */}
           {isInitialLoading ? (
             <div className="flex h-64 items-center justify-center text-zinc-400">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -776,10 +669,7 @@ export default function DashboardModule({
           </p>
           <p className="mt-1 text-[11px] text-zinc-500">30 hari terakhir</p>
 
-          {/* ── FIX (keputusan #5) ── Sama seperti bar chart: skeleton cuma di
-              loading pertama kali. Kondisi "belum ada penjualan" tetap dicek
-              setelahnya, tapi sekarang tidak akan pernah salah tampil sebagai
-              "belum ada penjualan" saat sebenarnya masih memuat data awal. */}
+          {/* Sama seperti bar chart. */}
           {isInitialLoading ? (
             <div className="flex h-48 items-center justify-center text-zinc-400">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -862,15 +752,12 @@ export default function DashboardModule({
         </div>
       </div>
 
-      {/* ---------------- Action List ---------------- */}
+      {/* Action List. */}
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
         Perlu Perhatian
       </p>
 
-      {/* ── FIX (keputusan #5) ── Pola sama: skeleton (tinggi kira-kira setara
-          kartu action, dipakai `py-10` seperti aslinya) cuma di loading
-          pertama kali; refetch berikutnya menumpuk overlay di atas grid yang
-          sudah ada, tanpa membongkar dan memasang ulang gridnya. */}
+      {/* Sama seperti grafik. */}
       {isInitialLoading ? (
         <div className="flex items-center justify-center rounded-xl border border-zinc-200 bg-white py-10 text-zinc-400 dark:border-zinc-800 dark:bg-zinc-950">
           <Loader2 className="h-5 w-5 animate-spin" />

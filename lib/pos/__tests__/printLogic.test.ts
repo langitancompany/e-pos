@@ -8,6 +8,7 @@ describe("formatMethod", () => {
     expect(formatMethod("DIGITAL")).toBe("Digital");
     expect(formatMethod("transfer")).toBe("Digital");
     expect(formatMethod("BANK_TRANSFER")).toBe("Digital");
+    expect(formatMethod("TRANSFER")).toBe("TRANSFER");
     expect(formatMethod("QRIS")).toBe("Digital");
     expect(formatMethod("TEMPO")).toBe("Piutang");
   });

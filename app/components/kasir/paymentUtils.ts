@@ -2,7 +2,7 @@
 // ── Dipecah dari PaymentModal.tsx — konstanta & helper murni (tanpa state
 // React) yang dipakai PaymentModal beserta komponen-komponen pecahannya.
 
-import { Wallet, QrCode, CalendarClock } from "lucide-react";
+import { Wallet, QrCode, CalendarClock, Landmark } from "lucide-react";
 import type { PaymentMethod } from "@/lib/pos/transactionApi";
 
 // ── TAMBAHAN (bug: preview tidak sama dengan hasil cetak) ── Duplikat kecil
@@ -18,6 +18,7 @@ import type { PaymentMethod } from "@/lib/pos/transactionApi";
 export const PREVIEW_METHOD_LABELS: Record<string, string> = {
   CASH: "Tunai",
   DIGITAL: "Digital",
+  TRANSFER: "QRIS/Transfer",
   TEMPO: "Piutang",
   tunai: "Tunai",
   transfer: "Digital",
@@ -35,19 +36,21 @@ export const METHODS: {
   icon: typeof Wallet;
 }[] = [
   { value: "CASH", label: "Tunai", icon: Wallet },
+  // ── TAMBAHAN (057) ── QRIS statis / transfer bank, dicek manual oleh kasir.
+  { value: "TRANSFER", label: "QRIS/Transfer", icon: Landmark },
   { value: "DIGITAL", label: "Digital", icon: QrCode },
   { value: "TEMPO", label: "Piutang", icon: CalendarClock },
 ];
 
 // ── TAMBAHAN (021) ── Urutan tampil & urutan baris yang dikirim ke RPC pada mode split.
-export const SPLIT_ORDER: PaymentMethod[] = ["CASH", "DIGITAL", "TEMPO"];
+export const SPLIT_ORDER: PaymentMethod[] = ["CASH", "TRANSFER", "DIGITAL", "TEMPO"];
 
 export function emptyMethodFlags(): Record<PaymentMethod, boolean> {
-  return { CASH: false, DIGITAL: false, TEMPO: false };
+  return { CASH: false, DIGITAL: false, TRANSFER: false, TEMPO: false };
 }
 
 export function emptyMethodAmounts(): Record<PaymentMethod, number> {
-  return { CASH: 0, DIGITAL: 0, TEMPO: 0 };
+  return { CASH: 0, DIGITAL: 0, TRANSFER: 0, TEMPO: 0 };
 }
 
 export function methodLabel(method: PaymentMethod): string {

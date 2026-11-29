@@ -1,21 +1,11 @@
 "use client";
 
-// app/components/sampah/SampahModule.tsx
-// ── TAMBAHAN ── Modul Sampah (PRD §17 T-09, §4.1 menu LAINNYA → "Sampah").
-// Admin+supervisor (PRD §5 baris `trash` aslinya cuma ✔ di kolom Admin —
-// dilonggarkan ke supervisor lewat keputusan sadar pemilik project, migration
-// 015; lihat komentar header migration itu untuk alasan & konsekuensinya)
-// — halaman ini SENGAJA tidak menyembunyikan diri sendiri kalau bukan
-// admin/supervisor (itu tanggung jawab routing di app/page.tsx & Sidebar,
-// sama seperti modul lain di project ini), tapi setiap aksi Pulihkan tetap
-// aman kalau nekat diakses role lain: RPC `restore_product`/
-// `restore_transaction` (migration 014, diperbarui migration 015) menolak
-// dari sisi database, errornya ditampilkan apa adanya lewat state
-// `actionError` di bawah.
+// Modul Sampah: produk dan transaksi yang dihapus, dengan aksi Pulihkan dan Hapus Permanen.
+// Akses admin dan supervisor (migration 015). Layar ini tidak menyembunyikan diri sendiri,
+// routing di app/page.tsx dan Sidebar yang menahan akses. Pulihkan tetap ditolak di database
+// (RPC restore_product / restore_transaction), dan errornya ditampilkan di actionError.
 //
-// Tab "Produk" & "Transaksi" — pola sama dengan tab internal di
-// ProdukModule.tsx (Daftar Produk/Kategori) & TransactionHistoryModule.tsx
-// (filter status), bukan komponen tab generik terpisah.
+// Tab Produk dan Transaksi memakai pola tab internal yang sama dengan ProdukModule.tsx.
 
 import { useMemo, useState } from "react";
 import {
@@ -64,11 +54,7 @@ const STATUS_LABEL: Record<TrashedTransaction["status"], string> = {
 
 export default function SampahModule() {
   const { user, isLoading: isAuthLoading } = useAuth();
-  // ── REVISI (migration 028/030) ── `user?.role` (string admin/supervisor)
-  // sudah dihapus, diganti permission dinamis "sampah" (default masih
-  // admin+supervisor lewat seed role_permissions migration 028, keputusan
-  // migration 015 tetap terjaga — lihat komentar header migration 015 untuk
-  // konteks kenapa admin+supervisor, bukan admin only).
+  // Izin dinamis "sampah" (migration 028/030), bukan role string.
   const canAccessTrash = hasPermission(user, "sampah");
   // Hapus permanen = aksi "Hapus" menu Sampah, terpisah dari Pulihkan ("Ubah").
   const canPurge = hasPermissionAction(user, "sampah", "delete");
@@ -201,20 +187,9 @@ export default function SampahModule() {
     }
   }
 
-  // Halaman Sampah admin-only (PRD §5 baris `trash`) — pola sama seperti
-  // LaporanModule.tsx: menu tetap tampil di Sidebar untuk semua role (lihat
-  // Sidebar.tsx), yang menahan akses justru layar blokir ini. Ditaruh
-  // SETELAH semua hook dipanggil (bukan early-return di awal fungsi) supaya
-  // urutan pemanggilan hook tetap konsisten antar render — aturan dasar
-  // Rules of Hooks.
-  //
-  // ── PERBAIKAN ── Selama `isAuthLoading` masih true, dulu kode ini jatuh
-  // ke `return` konten utama di bawah (kondisi `!isAuthLoading && !canAccessTrash`
-  // otomatis false saat isAuthLoading true) — jadi header+tab+tabel sempat
-  // dirender dulu, baru begitu auth selesai dimuat & ternyata bukan admin,
-  // seluruh halaman diganti jadi layar blokir. Itu penyebab "kedipan" yang
-  // dilaporkan. Sekarang loading auth punya cabangnya sendiri, TIDAK
-  // dianggap sama dengan "izinnya belum diketahui" lalu lanjut render konten.
+  // Gate akses ditaruh setelah semua hook dipanggil (Rules of Hooks).
+  // Saat isAuthLoading masih true, cabang loading sendiri yang tampil. Dulu cabang ini
+  // jatuh ke konten utama lalu berganti ke layar blokir setelah auth selesai (kedipan).
   if (isAuthLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-zinc-100 dark:bg-zinc-950">
@@ -243,22 +218,7 @@ export default function SampahModule() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 dark:bg-zinc-950 md:p-6">
-      <div className="mb-4">
-        <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-          Administrasi
-        </p>
-
-        <h2 className="text-2xl font-semibold tracking-tight">Sampah</h2>
-
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Produk & transaksi yang dihapus tetap tersimpan di sini dan bisa
-          dipulihkan kapan saja.
-          {canPurge &&
-            " Gunakan Hapus Permanen untuk membersihkannya dari database — tidak bisa dibatalkan."}
-        </p>
-      </div>
-
-      {/* Tab switcher — gaya "segmented control" yang sama dengan Stok & Opname dan Pengaturan. */}
+      {/* Tab Produk dan Transaksi. */}
       <TabSwitcher
         tabs={[
           {

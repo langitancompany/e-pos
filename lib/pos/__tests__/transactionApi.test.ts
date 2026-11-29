@@ -627,6 +627,7 @@ describe("returnTransaction", () => {
         refund_amount: "100000",
         refund_cash: "60000",
         refund_digital: 30_000,
+        refund_transfer: "5000",
         refund_not_recorded: "10000",
         points_reversed: "5",
       },
@@ -639,6 +640,7 @@ describe("returnTransaction", () => {
       refund_amount: 100_000,
       refund_cash: 60_000,
       refund_digital: 30_000,
+      refund_transfer: 5_000,
       refund_not_recorded: 10_000,
       points_reversed: 5,
       points_returned: 0,
@@ -654,6 +656,7 @@ describe("returnTransaction", () => {
       refund_amount: 0,
       refund_cash: 0,
       refund_digital: 0,
+      refund_transfer: 0,
       refund_not_recorded: 0,
     });
   });

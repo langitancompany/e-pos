@@ -34,6 +34,7 @@ export default function ReturnHistorySection({
       {isReturnRow && returnRowSummary && (
         <RefundWarnings
           digital={returnRowSummary.digital}
+          transfer={returnRowSummary.transfer}
           unrecorded={returnRowSummary.unrecorded}
         />
       )}
@@ -42,6 +43,7 @@ export default function ReturnHistorySection({
         <div className="space-y-3">
           <RefundWarnings
             digital={returnsSummary.digital}
+            transfer={returnsSummary.transfer}
             unrecorded={returnsSummary.unrecorded}
             digitalRefs={digitalRefs}
             tempoSettled={tempoSettled}

@@ -63,6 +63,28 @@ export default function DetailTotals({
               )}
             </span>
           </div>
+          {!isReturnRow &&
+            payment.method === "CASH" &&
+            payment.received_amount !== null &&
+            payment.received_amount > payment.amount && (
+              <>
+                <div className="flex justify-between text-zinc-500 text-xs">
+                  <span>Uang diterima</span>
+                  <span className="font-mono tabular-nums">
+                    {formatRupiah(payment.received_amount)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-zinc-500 text-xs">
+                  <span>Kembalian</span>
+                  <span className="font-mono tabular-nums">
+                    {formatRupiah(
+                      payment.change_amount ??
+                        payment.received_amount - payment.amount,
+                    )}
+                  </span>
+                </div>
+              </>
+            )}
           {payment.method === "TEMPO" && payment.due_date && (
             <div className="flex justify-between text-zinc-500 text-xs">
               <span>Jatuh Tempo</span>

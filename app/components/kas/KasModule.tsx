@@ -1,19 +1,12 @@
 "use client";
 
-// ── PERUBAHAN (Sesi Kasir & Kas) ── Menu ini ditata ulang mengikuti aplikasi
-// acuan (rekaman layar): kartu "Sesi kas Anda #N", tombol Lanjut ke kasir /
-// Tarik-setor kas / Tutup Sesi Kas, lalu "Riwayat sesi kas" (cari, filter,
-// dikelompokkan per tanggal, Lihat detail).
+// Menu Sesi Kasir & Kas, ditata mengikuti aplikasi acuan: kartu sesi, tarik-setor,
+// Tutup Sesi, dan riwayat sesi.
 //
-// BEDA SENGAJA dari aplikasi acuan:
-// 1. TIDAK ada tombol "Mulai Sesi Kasir" di sini. Sesi hanya dibuka saat kasir
-//    menekan Buka Kasir (modal awal + struk Buka Kasir ada di layar Kasir).
-// 2. "Kas seharusnya" sesi yang sedang berjalan TIDAK ditampilkan (penutupan
-//    "buta"): kasir menghitung uang fisik dulu, baru sistem membandingkan.
-//    Karena itu panel kanan hanya memuat angka yang kasir tahu sendiri (modal
-//    awal, kas masuk/keluar yang ia catat), TANPA penjualan tunai/refund.
-//    Angka seharusnya + selisih baru muncul setelah sesi ditutup (ringkasan,
-//    struk Tutup Sesi, dan riwayat).
+// Beda yang disengaja:
+// 1. Tidak ada tombol "Mulai Sesi Kasir". Sesi hanya dibuka dari Buka Kasir.
+// 2. Kas seharusnya dan selisih tidak tampil saat sesi berjalan, supaya kasir menghitung
+//    uang fisik dulu. Angka itu muncul setelah sesi ditutup.
 // 3. Tutup Sesi dari sini juga mencetak struk Tutup Sesi otomatis.
 
 import { useEffect, useMemo, useState } from "react";
@@ -111,9 +104,7 @@ function formatDuration(fromIso: string, toIso: string | null, nowMs: number) {
   return m === 0 ? `${h} j` : `${h} j ${m} mnt`;
 }
 
-// --------------------------------------------------------
-// Modal: batalkan satu catatan kas (alasan wajib)
-// --------------------------------------------------------
+// Modal batalkan satu catatan kas (alasan wajib).
 
 function VoidCashMovementModal({
   movement,
@@ -234,9 +225,7 @@ function VoidCashMovementModal({
   );
 }
 
-// --------------------------------------------------------
-// Modal: detail satu sesi (mengikuti aplikasi acuan)
-// --------------------------------------------------------
+// Modal detail satu sesi.
 
 function formatFullDateTime(isoString: string): string {
   return new Date(isoString).toLocaleString("id-ID", {
@@ -471,9 +460,7 @@ function ShiftDetailModal({
   );
 }
 
-// --------------------------------------------------------
-// Modul utama
-// --------------------------------------------------------
+// Komponen utama menu Kas.
 
 type HistoryTab = "all" | "open" | "closed";
 
@@ -603,27 +590,22 @@ export default function KasModule({ onOpenKasir }: KasModuleProps = {}) {
 
   const activeNumber = activeShift ? getSessionNumber(activeShift.id) : null;
 
+  // Dipakai di kedua kondisi kartu status.
+  const reloadButton = (
+    <Button
+      type="button"
+      onClick={handleReload}
+      variant="secondary"
+      size="sm"
+      disabled={isLoading}
+    >
+      <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
+      Muat ulang
+    </Button>
+  );
+
   return (
     <div className="h-full flex flex-col gap-6 bg-zinc-100 dark:bg-zinc-950 p-4 md:p-6 text-zinc-900 dark:text-zinc-100 overflow-y-auto">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight">Sesi Kasir & Kas</h2>
-          <p className="mt-1 text-xs text-zinc-500">
-            Pantau uang laci, lalu cocokkan kas saat selesai bertugas.
-          </p>
-        </div>
-        <Button
-          type="button"
-          onClick={handleReload}
-          variant="secondary"
-          size="sm"
-          disabled={isLoading}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
-          Muat ulang
-        </Button>
-      </div>
-
       {error && (
         <div className="flex items-start gap-3 rounded-md border border-lco-coral/30 bg-lco-coral/10 p-4 text-sm text-lco-coral">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -647,10 +629,13 @@ export default function KasModule({ onOpenKasir }: KasModuleProps = {}) {
                     <span className="text-[11px] font-normal text-zinc-400">#{activeNumber}</span>
                   )}
                 </h3>
-                <span className="inline-flex items-center gap-1 rounded-full bg-lco-teal/10 px-2 py-0.5 text-[10px] font-semibold text-lco-teal">
-                  <span className="h-1.5 w-1.5 rounded-full bg-lco-teal" />
-                  Berjalan
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-lco-teal/10 px-2 py-0.5 text-[10px] font-semibold text-lco-teal">
+                    <span className="h-1.5 w-1.5 rounded-full bg-lco-teal" />
+                    Berjalan
+                  </span>
+                  {reloadButton}
+                </div>
               </div>
 
               <div className="mt-4 flex items-center gap-3">
@@ -724,17 +709,20 @@ export default function KasModule({ onOpenKasir }: KasModuleProps = {}) {
         </section>
       ) : (
         <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
-          <div className="flex items-start gap-3">
-            <div className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
-              <Wallet className="h-5 w-5 text-zinc-400" />
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
+                <Wallet className="h-5 w-5 text-zinc-400" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold">Belum ada sesi kas terbuka</h3>
+                <p className="mt-1 text-xs text-zinc-500">
+                  Sesi dimulai dari tombol Buka Kasir: hitung uang di laci sebagai
+                  modal awal, lalu mulai bertransaksi.
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-sm font-semibold">Belum ada sesi kas terbuka</h3>
-              <p className="mt-1 text-xs text-zinc-500">
-                Sesi dimulai dari tombol Buka Kasir: hitung uang di laci sebagai
-                modal awal, lalu mulai bertransaksi.
-              </p>
-            </div>
+            {reloadButton}
           </div>
         </section>
       )}
@@ -830,7 +818,7 @@ export default function KasModule({ onOpenKasir }: KasModuleProps = {}) {
         </section>
       )}
 
-      {/* ── Riwayat sesi kas ── */}
+      {/* Riwayat sesi kas */}
       <section className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex flex-col gap-3 p-5 md:flex-row md:items-start md:justify-between">
           <div>

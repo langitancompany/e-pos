@@ -1,20 +1,12 @@
 "use client";
 
-// ── TAMBAHAN (header/topbar) ── Topbar di atas konten utama, tampil di semua
-// modul (Dashboard, dst.) — penanda "sedang di menu apa" di area konten itu
-// sendiri. Berguna terutama di mobile: sidebar di sana jadi drawer
-// tersembunyi (lihat Sidebar.tsx), jadi tanpa header ini kasir tidak punya
-// cara melihat nama menu aktif tanpa buka drawer dulu.
+// Topbar di atas konten utama. Menampilkan judul menu aktif dan keterangannya,
+// berguna di mobile karena sidebar berupa drawer tersembunyi.
 //
-// Sengaja "dumb" seperti Sidebar: cuma menerima `activeMenu` dari page.tsx,
-// tidak simpan state sendiri. Judul diambil dari `MENU_GROUPS` yang di-export
-// Sidebar.tsx (satu sumber kebenaran) — kalau ada menu baru ditambah di sana,
-// Header ini otomatis ikut tanpa perlu disentuh.
+// Hanya menerima `activeMenu` dari page.tsx. Judul diambil dari `MENU_GROUPS`
+// di Sidebar.tsx, jadi menu baru di sana otomatis tampil di sini.
 //
-// ── PERUBAHAN (rapikan header & sidebar) ──
-// - Kiri: judul menu berupa teks saja. Kotak ikon dan label grup dihapus.
-// - Kanan (kiri ke kanan): tombol tema, pemilih cabang, Buka Kasir, profil user.
-//   Tombol tema dan profil/Keluar sebelumnya ada di footer Sidebar.
+// Kanan (kiri ke kanan): tombol tema, pemilih cabang, Buka Kasir, profil user.
 
 import { Moon, ShoppingCart, Sun } from "lucide-react";
 import { MENU_GROUPS } from "./Sidebar";
@@ -24,24 +16,41 @@ import { useSettings } from "@/hooks/useSettings";
 // Preferensi tema PER-DEVICE (localStorage), bukan pengaturan toko — lihat
 // catatan lengkap di hooks/useThemePreference.ts. Semua role boleh mengubahnya.
 import { useThemePreference } from "@/hooks/useThemePreference";
-// ── TAMBAHAN (migration 047, multi cabang) ── Pemilih cabang di kiri tombol Buka Kasir.
+// Pemilih cabang (migration 047), tampil di kiri tombol Buka Kasir.
 import BranchSwitcher from "../branch/BranchSwitcher";
 
 interface HeaderProps {
   activeMenu: string;
-  // ── TAMBAHAN (Kasir full-screen, tombol "Buka Kasir" di header) ── Kasir
-  // tidak lagi ada di Sidebar (lihat catatan MENU_GROUPS di Sidebar.tsx) —
-  // ini salah satu dari 2 jalan masuk satu-satunya (yang lain: DashboardModule).
+  // Kasir tidak ada di Sidebar. Tombol ini salah satu dari dua jalan masuk ke Kasir.
   onOpenKasir: () => void;
 }
 
-// ── TAMBAHAN ── Keterangan singkat di bawah judul menu (opsional per menu).
-// Menu yang tidak terdaftar di sini tampil seperti biasa tanpa keterangan.
+// Keterangan singkat di bawah judul setiap menu. Menu yang tidak terdaftar
+// di sini tampil tanpa keterangan.
 const MENU_DESCRIPTIONS: Record<string, string> = {
-  outlet:
-    "Atur informasi toko, pajak, poin member, dan struk untuk setiap cabang.",
+  dashboard: "Ringkasan penjualan dan kondisi toko hari ini.",
+  produk: "Kelola produk & kategori yang tersedia di kasir.",
+  riwayat: "Daftar penjualan, retur, dan pembatalan (void).",
+  pelanggan: "Kelola pelanggan, poin member, dan riwayat belanja.",
+  stok: "Pantau stok setiap produk dan telusuri semua perubahannya: penjualan, retur, void, opname, dan penyesuaian manual.",
+  hadiah:
+    "Catat produk toko yang diberikan sebagai oleh-oleh atau hadiah. Stok berkurang otomatis dan nilainya tercatat sebagai beban hadiah (harga modal).",
   "label-barcode":
     "Cetak label barcode / QR untuk ditempel di produk, supaya kasir tinggal scan.",
+  kas: "Pantau uang laci, lalu cocokkan kas saat selesai bertugas.",
+  promo:
+    "TV yang menampilkan promosi toko. Tiap TV punya link akses dan daftar media sendiri.",
+  pengeluaran: "Catat pengeluaran toko dan kelola kategorinya.",
+  sampah:
+    "Produk dan transaksi yang dihapus tetap tersimpan di sini dan bisa dipulihkan kapan saja.",
+  laporan:
+    "Omzet, jam ramai, retur, riwayat shift, dan piutang tempo. Tiap tab punya rentang tanggalnya sendiri.",
+  "log-aktivitas":
+    "Riwayat aksi sensitif (void, retur, opname, hapus dan pulihkan) beserta pelaku dan waktunya.",
+  outlet:
+    "Atur informasi toko, pajak, poin member, dan struk untuk setiap cabang.",
+  pengaturan:
+    "Kelola user, hak akses, dan printer. Pengaturan toko, pajak, dan struk ada di menu Outlet.",
 };
 
 /** Cari label menu aktif dari MENU_GROUPS. */
@@ -50,9 +59,7 @@ function findMenuLabel(key: string) {
     const item = group.items.find((menuItem) => menuItem.key === key);
     if (item) return item.label;
   }
-  // Fallback aman: kalau `key` somehow tidak ada di MENU_GROUPS (mis. menu
-  // baru ditambah di page.tsx tapi belum didaftarkan di Sidebar), header
-  // tetap tampil (judul generik) daripada crash.
+  // Menu yang belum terdaftar di MENU_GROUPS tampil dengan judul generik.
   return null;
 }
 
@@ -79,15 +86,12 @@ function ThemeToggle() {
 }
 
 export default function Header({ activeMenu, onOpenKasir }: HeaderProps) {
-  // Nama toko dari Pengaturan > Toko (hooks/useSettings.ts) — pakai fallback
-  // DEFAULT_SETTINGS bawaan hook selagi loading, jadi tidak pernah tampil
-  // kosong/kedip di kanan header.
+  // Pakai DEFAULT_SETTINGS selagi loading supaya nama toko tidak kedip.
   const { settings } = useSettings();
   const title = findMenuLabel(activeMenu) ?? "LCO POS";
 
   return (
-    // ── CATATAN ── Tinggi `h-17` di sini SENGAJA sama dengan blok judul "LCO POS"
-    // di Sidebar.tsx supaya garis bawah keduanya lurus — ubah keduanya bersamaan.
+    // Tinggi h-17 harus sama dengan blok judul di Sidebar.tsx agar garis bawahnya lurus.
     <header className="sticky top-0 z-10 flex h-17 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white pl-16 pr-4 dark:border-zinc-800 dark:bg-zinc-950 md:pl-6">
       <div className="min-w-0">
         <h2 className="truncate text-sm font-bold text-zinc-900 dark:text-zinc-100 md:text-base">

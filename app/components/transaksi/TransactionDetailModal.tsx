@@ -298,6 +298,10 @@ export default function TransactionDetailModal({
         refundParts.push(
           `digital ${formatRupiah(result.refund_digital)} — proses manual di Midtrans`,
         );
+      if (result.refund_transfer > 0)
+        refundParts.push(
+          `QRIS/transfer ${formatRupiah(result.refund_transfer)} — kembalikan manual ke rekening pelanggan`,
+        );
       if (result.refund_not_recorded > 0)
         refundParts.push(
           `${formatRupiah(result.refund_not_recorded)} dari bagian piutang — tagihan tidak otomatis berkurang`,

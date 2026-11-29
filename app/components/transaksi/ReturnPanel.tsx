@@ -57,6 +57,14 @@ export default function ReturnPanel({
                 </span>
               </div>
             )}
+            {returnEstimate.transfer > 0 && (
+              <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                <span>QRIS/Transfer (kembalikan manual ke rekening pelanggan)</span>
+                <span className="font-mono tabular-nums">
+                  {formatRupiah(returnEstimate.transfer)}
+                </span>
+              </div>
+            )}
             {returnEstimate.unrecorded > 0 && (
               <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                 <span>Bagian piutang (tagihan tidak otomatis berkurang)</span>
