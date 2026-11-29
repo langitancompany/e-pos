@@ -22,6 +22,8 @@ export interface Product {
   is_service: boolean;
   /** Migration 045: tampil di modal Biaya Tambahan Kasir walau bukan Jasa (stok tetap dihitung). */
   is_extra_charge?: boolean;
+  /** Migration 064: produk memakai tanggal kedaluwarsa per batch (FEFO). */
+  has_expiry?: boolean;
   /** Migration 055: harga diisi kasir saat transaksi (hanya JASA). sell_price jadi harga acuan. */
   is_custom_price?: boolean;
   /** Migration 055: harga satuan terendah untuk produk harga bebas, null = tanpa batas. */

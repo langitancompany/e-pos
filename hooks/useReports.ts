@@ -128,6 +128,8 @@ interface UseReportsResult {
 
   /** Menandai satu payment TEMPO lunas lewat RPC `settle_receivable` (migration 012). */
   settleReceivable: (paymentId: string) => Promise<void>;
+  /** Menghapus buku satu piutang TEMPO lewat RPC `write_off_receivable` (migration 061). */
+  writeOffReceivable: (paymentId: string, reason: string) => Promise<void>;
 }
 
 const RECEIVABLES_SETTLED_LOOKBACK_DAYS = 30;
@@ -322,6 +324,7 @@ export function useReports({
           .from("payments")
           .select("id, transaction_id, amount, due_date, is_settled, settled_at, created_at")
           .eq("method", "TEMPO")
+          .is("written_off_at", null)
           .or(`is_settled.eq.false,settled_at.gte.${lookback.toISOString()}`)
           .order("due_date", { ascending: true })
           .limit(300);
@@ -387,6 +390,27 @@ export function useReports({
     [refetchReceivables],
   );
 
+  const writeOffReceivable = useCallback(
+    async (paymentId: string, reason: string) => {
+      const { data, error: rpcError } = await supabase.rpc("write_off_receivable", {
+        p_payment_id: paymentId,
+        p_reason: reason.trim(),
+      });
+
+      if (rpcError) {
+        console.error("write_off_receivable RPC error:", rpcError);
+        throw new Error(rpcError.message || "Gagal menghapus buku piutang.");
+      }
+
+      if (!data?.success) {
+        throw new Error("Piutang gagal dihapus buku.");
+      }
+
+      refetchReceivables();
+    },
+    [refetchReceivables],
+  );
+
   return {
     salesSummary,
     dailySales,
@@ -399,5 +423,6 @@ export function useReports({
     isReceivablesLoading,
     receivablesError,
     settleReceivable,
+    writeOffReceivable,
   };
 }

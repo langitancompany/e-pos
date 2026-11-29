@@ -3,7 +3,7 @@
 //
 // HPP bersih = Σ(qty × harga modal) − Σ(qty retur kondisi baik × harga modal).
 // Retur rusak tidak masuk stok, jadi HPP-nya tetap menjadi beban.
-// e-pos belum punya opsi rusak, sehingga returnedDamagedQty selalu 0.
+// Qty retur rusak tidak masuk stok, sehingga hanya qty retur baik yang dikurangkan.
 // Item tanpa harga modal dilaporkan lewat itemsWithoutCost, tidak dihitung 0 diam-diam.
 
 export interface ProfitLossCostLine {
@@ -11,7 +11,7 @@ export interface ProfitLossCostLine {
   qty: number;
   /** Qty yang diretur dan kembali ke stok (kondisi baik). */
   returnedGoodQty: number;
-  /** Qty yang diretur dalam kondisi rusak (tidak masuk stok). Selalu 0 sampai ada opsi rusak. */
+  /** Qty yang diretur dalam kondisi rusak (tidak masuk stok). */
   returnedDamagedQty: number;
   /** Harga modal satuan saat dijual. NULL = belum tercatat. */
   costSnapshot: number | null;

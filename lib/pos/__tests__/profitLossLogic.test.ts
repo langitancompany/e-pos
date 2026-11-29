@@ -55,6 +55,18 @@ describe("calcNetCogs", () => {
   });
 });
 
+describe("retur rusak", () => {
+  it("retur rusak tidak mengurangi HPP, karena barangnya tidak kembali ke stok", () => {
+    const result = calcNetCogs([line(10, 4000, 0, 3)]);
+    expect(result.cogs).toBe(40000);
+  });
+
+  it("hanya qty baik yang mengurangi HPP", () => {
+    const result = calcNetCogs([line(10, 4000, 4, 2)]);
+    expect(result.cogs).toBe(24000);
+  });
+});
+
 describe("buildProfitLoss", () => {
   it("menghitung rantai Penjualan → Laba Kotor → Laba Bersih", () => {
     const p = buildProfitLoss({

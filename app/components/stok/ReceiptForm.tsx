@@ -39,6 +39,10 @@ interface FormLine {
   /** String mentah dari input — divalidasi saat simpan. */
   qty: string;
   unitCost: string;
+  /** Produk dengan tanggal kedaluwarsa per batch (migration 064). */
+  hasExpiry: boolean;
+  /** "YYYY-MM-DD", hanya dipakai saat hasExpiry true. */
+  expiresOn: string;
 }
 
 interface ReceiptFormProps {
@@ -116,6 +120,8 @@ export default function ReceiptForm({
           currentCost: product.cost_price ?? null,
           qty: "1",
           unitCost: "",
+          hasExpiry: product.has_expiry ?? false,
+          expiresOn: "",
         },
       ];
     });
@@ -216,7 +222,30 @@ export default function ReceiptForm({
         }
       }
 
-      parsed.push({ productId: line.productId, qty, unitCost });
+      let expiresOn: string | null = null;
+
+      if (line.hasExpiry) {
+        if (!line.expiresOn) {
+          setError(`Isi tanggal kedaluwarsa untuk "${line.name}".`);
+          return;
+        }
+
+        // Hari ini (WIB) dalam format YYYY-MM-DD; barang yang sudah lewat tanggal tidak boleh masuk.
+        const todayWib = new Date().toLocaleDateString("sv-SE", {
+          timeZone: "Asia/Jakarta",
+        });
+
+        if (line.expiresOn <= todayWib) {
+          setError(
+            `Tanggal kedaluwarsa "${line.name}" harus setelah hari ini.`,
+          );
+          return;
+        }
+
+        expiresOn = line.expiresOn;
+      }
+
+      parsed.push({ productId: line.productId, qty, unitCost, expiresOn });
     }
 
     setIsSaving(true);
@@ -373,6 +402,7 @@ export default function ReceiptForm({
                   <th className="px-4 py-3 text-right">Stok Sekarang</th>
                   <th className="px-4 py-3 text-right">Jumlah Masuk</th>
                   <th className="px-4 py-3 text-right">Harga Beli (opsional)</th>
+                  <th className="px-4 py-3">Kedaluwarsa</th>
                   <th className="px-4 py-3 text-right">Subtotal</th>
                   <th className="px-4 py-3" />
                 </tr>
@@ -439,6 +469,24 @@ export default function ReceiptForm({
                           className="text-right font-mono tabular-nums"
                         />
                         </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {line.hasExpiry ? (
+                          <Input
+                            type="date"
+                            value={line.expiresOn}
+                            onChange={(e) =>
+                              updateLine(line.productId, {
+                                expiresOn: e.target.value,
+                              })
+                            }
+                            disabled={isSaving}
+                            aria-label={`Tanggal kedaluwarsa ${line.name}`}
+                            className="w-40 font-mono text-xs"
+                          />
+                        ) : (
+                          <span className="text-xs text-zinc-400">-</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums">
                         {hasSubtotal ? formatRupiah(lineQty * lineCost) : "-"}

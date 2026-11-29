@@ -497,7 +497,7 @@ export function buildReceiptBytes(
   divider();
 
   line(padLine("Subtotal", formatMoney(data.subtotal)));
-  if (discount > 0) line(padLine("Diskon", `-${formatMoney(discount)}`));
+  if (discount > 0) line(padLine(data.discountLabel ?? "Diskon", `-${formatMoney(discount)}`));
   if (tax > 0) line(padLine("Pajak", formatMoney(tax)));
   raw(ESC, 0x45, 0x01); // bold on
   line(padLine("Total", formatMoney(data.total)));

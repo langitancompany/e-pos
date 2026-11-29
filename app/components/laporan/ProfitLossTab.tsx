@@ -134,6 +134,12 @@ export function ProfitLossTab({ data, isLoading, error }: UseProfitLossResult) {
             deduction
             hint="Total pengeluaran dari seluruh kategori pada rentang ini."
           />
+          <AmountRow
+            label="Kerugian piutang (hapus buku)"
+            amount={pnl.writeOffTotal}
+            deduction
+            hint="Piutang TEMPO yang dihapus buku pada rentang ini."
+          />
           <AmountRow label="Laba bersih" amount={pnl.netProfit} strong />
           <div className="py-1 text-xs text-zinc-500">
             Margin laba bersih: {pnl.netMarginPct.toFixed(1)}%

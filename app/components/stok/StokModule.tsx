@@ -18,6 +18,7 @@ import {
   Package,
   PackagePlus,
   ShieldAlert,
+  Truck,
 } from "lucide-react";
 import {
   useStock,
@@ -31,6 +32,8 @@ import { useAuth, hasPermission, hasPermissionAction } from "@/hooks/useAuth";
 import AdjustStockModal from "./AdjustStockModal";
 import BarangMasukTab from "./BarangMasukTab";
 import OpnameTab from "./OpnameTab";
+import PemasokModule from "./PemasokModule";
+import { useExpiredStockSweep } from "@/hooks/useExpiredStock";
 import TransferTab from "./TransferTab";
 import StokSaatIniTab from "./StokSaatIniTab";
 import StokRiwayatTab, {
@@ -40,18 +43,20 @@ import StokRiwayatTab, {
 import TabSwitcher from "@/app/components/ui/TabSwitcher";
 import Button from "@/app/components/ui/Button";
 
-type StokTab = "saat_ini" | "barang_masuk" | "transfer" | "opname" | "riwayat";
+type StokTab = "saat_ini" | "barang_masuk" | "transfer" | "opname" | "pemasok" | "riwayat";
 
 const TABS: { key: StokTab; label: string; icon: typeof Package }[] = [
   { key: "saat_ini", label: "Stok Saat Ini", icon: Package },
   { key: "barang_masuk", label: "Barang Masuk", icon: PackagePlus },
   { key: "transfer", label: "Transfer", icon: ArrowRightLeft },
   { key: "opname", label: "Sesi Opname", icon: ClipboardList },
+  { key: "pemasok", label: "Pemasok & Utang", icon: Truck },
   { key: "riwayat", label: "Riwayat Mutasi", icon: History },
 ];
 
 export default function StokModule() {
   const { user, isLoading: isAuthLoading } = useAuth();
+  useExpiredStockSweep();
 
   const [activeTab, setActiveTab] = useState<StokTab>("saat_ini");
   const [filters, setFilters] = useState<RiwayatFilters>(EMPTY_RIWAYAT_FILTERS);
@@ -203,6 +208,8 @@ export default function StokModule() {
           onStockChanged={handleOpnameStockChanged}
         />
       )}
+
+      {activeTab === "pemasok" && <PemasokModule canEdit={canAdjustStock} />}
 
       {activeTab === "riwayat" && (
         <StokRiwayatTab

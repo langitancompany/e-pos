@@ -20,7 +20,7 @@ Dokumen ini memetakan fitur-fitur di Kula POS (acuan konsep) ke padanannya di E-
 | # | Fitur Kula | Padanan di E-POS | Status | Catatan |
 |---|---|---|---|---|
 | A1 | Pesanan tertahan (hold, resume) | `held_orders` (migration 019), menu Kasir | Sama | |
-| A2 | Promo dan diskon otomatis (`promos`, `apply-promo`, saran promo) | Tidak ada. Kata "promo" di E-POS hanya untuk layar TV | Belum | Lihat prioritas P4 |
+| A2 | Promo dan diskon otomatis (`promos`, `apply-promo`, saran promo) | Promo persen dan nominal per transaksi (migration 062). Kasir memilihnya di layar Kasir PC. Promo otomatis, hadiah, dan BOGO belum ada | Sebagian | Hanya layar PC. Mode kasir ponsel belum punya pilihan promo |
 | A3 | Poin pelanggan dan tukar poin | Poin pelanggan (migration 033), pemakaian poin di kasir | Sama | |
 | A4 | Pembayaran digital | Midtrans Snap (create, status, cancel, notification) | Sebagian | Pembayaran QRIS terpisah di Kula belum dipastikan di E-POS |
 | A5 | Biaya tambahan | Biaya Tambahan (`is_extra_charge`, migration 045) | Sama | |
@@ -34,7 +34,7 @@ Dokumen ini memetakan fitur-fitur di Kula POS (acuan konsep) ke padanannya di E-
 | # | Fitur Kula | Padanan di E-POS | Status | Catatan |
 |---|---|---|---|---|
 | B1 | Retur dengan pengembalian dana | `return_transaction` | Sama | |
-| B2 | Kondisi barang retur per baris: baik (masuk stok) atau rusak (tidak masuk stok) | Semua retur selalu masuk stok | Sebagian | Lihat P1. Rumus HPP sudah disiapkan |
+| B2 | Kondisi barang retur per baris: baik (masuk stok) atau rusak (tidak masuk stok) | Kolom `returned_damaged_qty` dan input Rusak di layar retur (migration 060) | Sama | Uang tetap kembali penuh; HPP barang rusak tetap beban |
 | B3 | Tukar barang (`exchange`) | Tidak ada | Belum | Lihat P6 |
 | B4 | Klaim garansi | Tidak ada | Belum | Lihat P9 |
 | B5 | Batalkan retur (`returns/:id/cancel`) | Tidak ditemukan | Belum | Perlu dicek ulang sebelum dikerjakan |
@@ -55,22 +55,22 @@ Dokumen ini memetakan fitur-fitur di Kula POS (acuan konsep) ke padanannya di E-
 |---|---|---|---|---|
 | D1 | Produk, kategori, impor dan ekspor | Impor Excel dengan validasi, barcode otomatis | Sama | Ekspor produk belum dipastikan |
 | D2 | Varian atau modifier | Tidak ada | Belum | Perlu jika ada topping atau varian (P10) |
-| D3 | Batch dan kedaluwarsa (`dispose-expired`) | Tidak ada | Belum | Lihat P7, penting untuk barang makanan |
+| D3 | Batch dan kedaluwarsa (`dispose-expired`) | Batch per penerimaan (`stock_batches`), FEFO saat jual, pembuangan otomatis (`dispose_expired_batches`) | Sama | Migration 064. Berlaku hanya untuk produk yang dicentang "Pakai tanggal kedaluwarsa" |
 | D4 | Opname stok | Sesi opname (migration 041) | Sama | |
 | D5 | Transfer stok antar outlet | `transfer_stock` | Sama | |
 | D6 | Penerimaan stok | `receive_stock` (ada kolom nama supplier sebagai teks) | Sama | |
 | D7 | Penyesuaian stok | `adjust_stock` | Sama | |
 | D8 | Serial number | Tidak ada | Belum | Lihat P9 |
 | D9 | Label barcode | Cetak label stiker | Sama | |
-| D10 | Pemasok per produk | Tidak ada | Belum | Terkait P5 |
+| D10 | Pemasok per produk | Pemasok di barang masuk dan pesanan pembelian (`purchase_order_items`) | Sebagian | Pemasok per produk sebagai default belum ada |
 
 ## E. Pembelian dan pemasok
 
 | # | Fitur Kula | Padanan di E-POS | Status | Catatan |
 |---|---|---|---|---|
-| E1 | Data pemasok | Tidak ada tabel pemasok | Belum | Lihat P5 |
-| E2 | Pesanan pembelian | Tidak ada | Belum | Lihat P5 |
-| E3 | Utang ke pemasok (tagihan, bayar, batal bayar) | Tidak ada | Belum | Lihat P5 |
+| E1 | Data pemasok | Tabel `suppliers`, menu Stok > Pemasok & Utang | Sama | Migration 063 |
+| E2 | Pesanan pembelian | `purchase_orders`, buat, batalkan, terima (otomatis mencatat barang masuk) | Sama | Migration 063, layar Pemasok & Utang |
+| E3 | Utang ke pemasok (tagihan, bayar sebagian) | `supplier_bills`, `supplier_payments`, status Lunas, Jatuh tempo, Belum lunas | Sama | Batal bayar belum ada. Pembayaran utang tidak mengurangi kas laci dan tidak masuk Laba Rugi |
 
 ## F. Piutang
 
@@ -78,7 +78,7 @@ Dokumen ini memetakan fitur-fitur di Kula POS (acuan konsep) ke padanannya di E-
 |---|---|---|---|---|
 | F1 | Piutang dan pelunasan | `settle_receivable` | Sama | |
 | F2 | Jaminan (collateral) | Tidak ada | Belum | Tidak prioritas |
-| F3 | Hapus buku piutang (`write-off`) | Tidak ada | Belum | Lihat P2 |
+| F3 | Hapus buku piutang (`write-off`) | `write_off_receivable` (migration 061), kerugian di Laba Rugi | Sama | |
 | F4 | Pengingat piutang lewat WhatsApp | Tidak ada | Belum | Lihat P8 |
 
 ## G. Laporan
@@ -88,7 +88,7 @@ Dokumen ini memetakan fitur-fitur di Kula POS (acuan konsep) ke padanannya di E-
 | G1 | Laporan harian | Harian/Bulanan dengan perbandingan dan bauran bayar | Sama | |
 | G2 | Laba rugi | Tab Laba Rugi (baru), dengan HPP per item | Sama | HPP retur memakai periode penjualan asal (lihat catatan di `useProfitLoss.ts`) |
 | G3 | Jam dan hari ramai | Tab Jam & Hari Ramai | Sama | |
-| G4 | Retur | Tab Retur | Sebagian | Tanpa kondisi rusak dan tanpa garansi |
+| G4 | Retur | Tab Retur | Sebagian | Kondisi rusak sudah ada. Garansi belum |
 | G5 | Produk terlaris | Di Harian dan Laba per produk | Sama | |
 | G6 | Laporan per shift | Tab Per Shift | Sama | |
 | G7 | Ekspor Excel dan PDF | Ada | Sama | Ekspor Excel untuk tab Laba Rugi belum ada |
@@ -133,18 +133,18 @@ Prinsip urutan: **yang memengaruhi uang dan stok diutamakan, dan fitur yang hany
 
 | Urutan | Item | Peta | Effort | Alasan |
 |---|---|---|---|---|
-| P1 | Kondisi retur per baris: baik atau rusak | B2, G4 | M | Rumus HPP sudah siap (`profitLossLogic.ts`). Yang kurang: opsi di layar retur, kolom kondisi, dan perubahan `return_transaction` |
-| P2 | Hapus buku piutang | F3 | M | Piutang macet sekarang tidak bisa dicatat sebagai kerugian. Laba bersih juga jadi terlalu besar |
-| P3 | Pratinjau kas sebelum tutup shift | C2 | S | Membantu mendeteksi selisih kas. Perlu keputusan pemilik karena bertentangan dengan desain sekarang |
-| P4 | Promo dan diskon otomatis | A2 | L | Mengubah perhitungan harga di keranjang. Kerjakan kalau toko memang memakai promo |
+| ~~P1~~ | ~~Kondisi retur per baris: baik atau rusak~~ | B2, G4 | M | **Selesai** (migration 060). |
+| ~~P2~~ | ~~Hapus buku piutang~~ | F3 | M | **Selesai** (migration 061). |
+| ~~P3~~ | ~~Pratinjau kas sebelum tutup shift~~ | C2 | S | **Dilewati.** Keputusan pemilik: penutupan tetap buta |
+| ~~P4~~ | ~~Promo dan diskon otomatis~~ | A2 | L | **Versi pertama selesai** (migration 062): persen dan nominal. Promo otomatis, hadiah, dan BOGO belum |
 
 ### Prioritas 2: dibutuhkan jenis toko tertentu
 
 | Urutan | Item | Peta | Effort | Alasan |
 |---|---|---|---|---|
-| P5 | Pemasok, pesanan pembelian, dan utang pemasok | E1–E3, D10 | L | Penting kalau barang oleh-oleh dibeli rutin dari pemasok. Saat ini penerimaan stok hanya mencatat nama pemasok sebagai teks |
-| P6 | Tukar barang | B3 | M | Dikerjakan setelah P1, karena tukar barang memakai kondisi retur |
-| P7 | Batch dan kedaluwarsa | D3 | L | Penting kalau ada barang makanan yang punya tanggal kedaluwarsa |
+| ~~P5~~ | ~~Pemasok, pesanan pembelian, dan utang pemasok~~ | E1–E3, D10 | L | **Selesai** (migration 063 dan layar Pemasok & Utang). Sisa: batal bayar dan pemasok default per produk |
+| ~~P6~~ | ~~Tukar barang~~ | B3 | M | **Selesai** (migration 065, tombol Tukar Barang di panel retur). Selisih: refund dicatat dulu, barang pengganti dibayar penuh. Pemotongan refund dari tagihan baru belum ada |
+| ~~P7~~ | ~~Batch dan kedaluwarsa~~ | D3 | L | **Selesai** (migration 064): tanggal kedaluwarsa di barang masuk, FEFO saat jual, pembuangan otomatis |
 | P8 | Kirim struk dan pengingat piutang lewat WhatsApp | A7, F4 | M | Mengurangi tagihan manual. Perlu integrasi WhatsApp |
 
 ### Prioritas 3: hanya kalau dibutuhkan

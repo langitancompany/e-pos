@@ -1,0 +1,51 @@
+"use client";
+
+// hooks/usePromos.ts
+// Daftar promo untuk kasir dan menu Produk. Muat ulang setelah promo disimpan.
+
+import { useCallback, useEffect, useState } from "react";
+import { listPromos, savePromo, type SavePromoInput } from "@/lib/pos/promoApi";
+import type { Promo } from "@/lib/pos/promoLogic";
+
+export function usePromos() {
+  const [promos, setPromos] = useState<Promo[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function load() {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const rows = await listPromos();
+        if (!isCancelled) setPromos(rows);
+      } catch (err) {
+        if (isCancelled) return;
+        console.error("usePromos load error:", err);
+        setError(err instanceof Error ? err.message : "Gagal memuat promo.");
+      } finally {
+        if (!isCancelled) setIsLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      isCancelled = true;
+    };
+  }, [reloadToken]);
+
+  const refetch = useCallback(() => setReloadToken((t) => t + 1), []);
+
+  const save = useCallback(
+    async (input: SavePromoInput) => {
+      await savePromo(input);
+      refetch();
+    },
+    [refetch],
+  );
+
+  return { promos, isLoading, error, refetch, save };
+}

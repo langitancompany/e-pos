@@ -129,6 +129,9 @@ interface CreateTransactionBaseParams {
   tax?: number;
   total: number;
 
+  /** ── TAMBAHAN (062) ── Promo yang dipilih kasir. null/undefined = tanpa promo. */
+  promoId?: string | null;
+
   customerName?: string;
   notes?: string;
 
@@ -314,6 +317,8 @@ export async function createTransaction(
     p_total: params.total,
     p_customer_name: params.customerName ?? null,
     p_notes: params.notes ?? null,
+    // (062) Promo yang dipilih kasir. Server menghitung ulang potongannya.
+    p_promo_id: params.promoId ?? null,
     // ── KOREKSI (021) ── Pembayaran tunggal: field lama dikirim seperti biasa.
     // Split: field lama TIDAK dikirim (RPC mengabaikannya kalau p_payments ada,
     // dan mengirim `null` ke p_payment_method — enum NOT NULL default 'CASH' —
@@ -401,6 +406,8 @@ export interface TransactionDetailItem {
   unit: string | null;
   qty: number;
   returned_qty: number;
+  /** Bagian dari returned_qty yang kondisinya rusak (tidak masuk stok). */
+  returned_damaged_qty: number;
   unit_price: number;
   discount: number;
   subtotal: number;
@@ -571,7 +578,7 @@ export async function getTransactionDetail(
       cashier:profiles!cashier_id ( full_name ),
       transaction_items (
         id, product_id, sku, product_name, unit,
-        qty, returned_qty, unit_price, discount, subtotal
+        qty, returned_qty, returned_damaged_qty, unit_price, discount, subtotal
       ),
       payments (
         id, method, amount, received_amount, change_amount, reference_no, notes, due_date, is_settled
@@ -688,8 +695,8 @@ export async function getTransactionDetail(
 
 export interface ReturnTransactionParams {
   transactionId: string;
-  /** Setidaknya 1 item, qty <= (item.qty - item.returned_qty). */
-  items: { transactionItemId: string; qty: number }[];
+  /** Setidaknya 1 item, qty <= (item.qty - item.returned_qty). damagedQty 0..qty, default 0. */
+  items: { transactionItemId: string; qty: number; damagedQty?: number }[];
   reason: string;
 }
 
@@ -726,6 +733,7 @@ export async function returnTransaction(
     p_items: params.items.map((item) => ({
       transaction_item_id: item.transactionItemId,
       qty: item.qty,
+      damaged_qty: item.damagedQty ?? 0,
     })),
     p_reason: params.reason.trim(),
   });

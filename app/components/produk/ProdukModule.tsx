@@ -36,11 +36,12 @@ import ProdukForm, { type ProductFormValues } from "./ProdukForm";
 import ProdukAddMenu from "./ProdukAddMenu";
 import ProdukImportModal from "./ProdukImportModal";
 import KategoriModule from "./KategoriModule";
+import PromoManager from "./PromoManager";
 import TabSwitcher from "@/app/components/ui/TabSwitcher";
 import Modal from "@/app/components/ui/Modal";
 import Button from "@/app/components/ui/Button";
 
-type ProdukTab = "produk" | "kategori";
+type ProdukTab = "produk" | "kategori" | "promo";
 
 function formatRupiah(value: number) {
   return new Intl.NumberFormat("id-ID", {
@@ -87,7 +88,9 @@ export default function ProdukModule() {
 
   // Hanya produk yang dipasang di outlet aktif: produk buatan cabang tidak muncul di
   // pusat, dan produk pusat yang belum ditambahkan ke cabang tidak muncul di cabang.
-  const { products, isLoading, error, refetch } = useProducts({ includeInactive: true });
+  const { products, isLoading, error, refetch } = useProducts({
+    includeInactive: true,
+  });
   const targetBranches = useMemo(
     () => productTargetBranches(activeBranch, branches),
     [activeBranch, branches],
@@ -108,7 +111,8 @@ export default function ProdukModule() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [branchProduct, setBranchProduct] = useState<ProductWithCategory | null>(null);
+  const [branchProduct, setBranchProduct] =
+    useState<ProductWithCategory | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [showImport, setShowImport] = useState(false);
@@ -217,6 +221,7 @@ export default function ProdukModule() {
           : values.type === "JASA"
             ? false
             : values.is_extra_charge,
+      has_expiry: values.type !== "JASA" && values.has_expiry,
       is_custom_price: values.type === "JASA" && values.is_custom_price,
       min_price:
         values.type === "JASA" && values.is_custom_price
@@ -287,31 +292,53 @@ export default function ProdukModule() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 md:p-6">
-      <div className="mb-4 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        {activeTab === "produk" && canCreateProduct && (
-          <ProdukAddMenu
-            onManual={openForm}
-            onUpload={() => setShowImport(true)}
-            onTemplate={() => void handleDownloadTemplate()}
-            templateBusy={templateBusy}
-          />
+      {/* Satu baris: tab di kiri, tombol Refresh dan Tambah Produk di kanan (khusus Daftar Produk). */}
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center">
+        <TabSwitcher
+          tabs={[
+            { key: "produk", label: "Daftar Produk" },
+            ...(canManageProducts
+              ? [
+                  { key: "kategori" as const, label: "Kategori" },
+                  { key: "promo" as const, label: "Promo" },
+                ]
+              : []),
+          ]}
+          value={activeTab}
+          onChange={handleTabChange}
+          className="w-fit"
+        />
+
+        {activeTab === "produk" && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+            <Button
+              type="button"
+              onClick={() => refetch()}
+              disabled={isLoading}
+              variant="secondary"
+              size="lg"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
+              />
+              Refresh
+            </Button>
+            {canCreateProduct && (
+              <ProdukAddMenu
+                className="ml-auto"
+                onManual={openForm}
+                onUpload={() => setShowImport(true)}
+                onTemplate={() => void handleDownloadTemplate()}
+                templateBusy={templateBusy}
+              />
+            )}
+          </div>
         )}
       </div>
 
-      {/* Tab Daftar Produk dan Kategori. */}
-      <TabSwitcher
-        tabs={[
-          { key: "produk", label: "Daftar Produk" },
-          ...(canManageProducts
-            ? [{ key: "kategori" as const, label: "Kategori" }]
-            : []),
-        ]}
-        value={activeTab}
-        onChange={handleTabChange}
-        className="mb-6"
-      />
-
-      {activeTab === "kategori" && canManageProducts ? (
+      {activeTab === "promo" && canManageProducts ? (
+        <PromoManager />
+      ) : activeTab === "kategori" && canManageProducts ? (
         <KategoriModule />
       ) : (
         <>
@@ -359,26 +386,17 @@ export default function ProdukModule() {
                 className="w-full rounded-md border border-zinc-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none transition-colors duration-150 placeholder:text-zinc-400 focus:border-lco-teal focus:ring-1 focus:ring-lco-teal dark:border-zinc-800 dark:bg-zinc-950"
               />
             </div>
-
-            <Button
-              type="button"
-              onClick={() => refetch()}
-              disabled={isLoading}
-              variant="secondary"
-              size="lg"
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
-              />
-              Refresh
-            </Button>
           </div>
 
           {notice && (
             <div className="mb-4 flex items-start gap-3 border border-zinc-200 bg-white p-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <p className="flex-1">{notice}</p>
-              <button type="button" className="text-zinc-400 hover:text-zinc-600" onClick={() => setNotice(null)}>
+              <button
+                type="button"
+                className="text-zinc-400 hover:text-zinc-600"
+                onClick={() => setNotice(null)}
+              >
                 Tutup
               </button>
             </div>
@@ -398,7 +416,9 @@ export default function ProdukModule() {
 
           <div
             className={`rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950 ${
-              !isLoading && filteredProducts.length === 0 ? "" : "overflow-hidden"
+              !isLoading && filteredProducts.length === 0
+                ? ""
+                : "overflow-hidden"
             }`}
           >
             {isLoading ? (
@@ -472,7 +492,9 @@ export default function ProdukModule() {
                         Status
                       </th>
 
-                      {(canEditProduct || canDeleteProduct || activeBranchId) && (
+                      {(canEditProduct ||
+                        canDeleteProduct ||
+                        activeBranchId) && (
                         <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
                           Aksi
                         </th>
@@ -558,18 +580,24 @@ export default function ProdukModule() {
                                   : "text-zinc-400"
                               }
                             >
-                              {!product.is_active && product.branch_availability && product.branch_availability !== "available"
+                              {!product.is_active &&
+                              product.branch_availability &&
+                              product.branch_availability !== "available"
                                 ? availabilityLabel(product.branch_availability)
                                 : product.is_active
                                   ? "Aktif"
                                   : "Nonaktif"}
                             </span>
                             {product.branch_price_override ? (
-                              <p className="text-[10px] text-zinc-400">Harga outlet</p>
+                              <p className="text-[10px] text-zinc-400">
+                                Harga outlet
+                              </p>
                             ) : null}
                           </td>
 
-                          {(canEditProduct || canDeleteProduct || activeBranchId) && (
+                          {(canEditProduct ||
+                            canDeleteProduct ||
+                            activeBranchId) && (
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex items-center gap-2">
                                 {activeBranchId && (
@@ -653,7 +681,10 @@ export default function ProdukModule() {
           branchName={activeBranch?.name ?? null}
           currentCategory={
             editingProduct?.category
-              ? { id: editingProduct.category.id, name: editingProduct.category.name }
+              ? {
+                  id: editingProduct.category.id,
+                  name: editingProduct.category.name,
+                }
               : null
           }
           initialValues={
@@ -665,13 +696,18 @@ export default function ProdukModule() {
                   type: editingProduct.type,
                   category_id: editingProduct.category_id ?? "",
                   unit: editingProduct.unit ?? "",
-                  sell_price: String(editingProduct.base_sell_price ?? editingProduct.sell_price ?? ""),
+                  sell_price: String(
+                    editingProduct.base_sell_price ??
+                      editingProduct.sell_price ??
+                      "",
+                  ),
                   cost_price: String(editingProduct.cost_price ?? 0),
                   stock: String(editingProduct.stock ?? 0),
                   min_stock: String(editingProduct.min_stock ?? 0),
                   photo_url: editingProduct.photo_url ?? "",
                   is_active: editingProduct.is_active,
                   is_extra_charge: editingProduct.is_extra_charge ?? false,
+                  has_expiry: editingProduct.has_expiry ?? false,
                   is_custom_price: editingProduct.is_custom_price ?? false,
                   min_price: String(editingProduct.min_price ?? ""),
                 }

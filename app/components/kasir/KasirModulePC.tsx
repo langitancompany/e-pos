@@ -50,6 +50,7 @@ import {
   Link2,
 } from "lucide-react";
 import { cartItemLabel, cartLineKey, formatRupiah } from "@/lib/pos/cartLogic";
+import type { Promo } from "@/lib/pos/promoLogic";
 import type { CartItem } from "@/lib/pos/types";
 import type { Customer } from "@/hooks/useCustomers";
 import type { ProductWithCategory } from "@/hooks/useProducts";
@@ -67,6 +68,12 @@ interface KasirModulePCProps {
   subtotal: number;
   tax: number;
   discount: number;
+  /** ── TAMBAHAN (062) ── Potongan promo yang sedang dipakai (sudah termasuk di discount). */
+  promoDiscount: number;
+  /** Promo yang berlaku untuk subtotal saat ini. */
+  eligiblePromos: Promo[];
+  selectedPromoId: string | null;
+  onPromoChange: (promoId: string | null) => void;
   grandTotal: number;
   onUpdateQty: (lineKey: string, delta: number) => void;
   onRemoveFromCart: (lineKey: string) => void;
@@ -218,6 +225,10 @@ export default function KasirModulePC({
   subtotal,
   tax,
   discount,
+  promoDiscount,
+  eligiblePromos,
+  selectedPromoId,
+  onPromoChange,
   grandTotal,
   onUpdateQty,
   onRemoveFromCart,
@@ -252,6 +263,8 @@ export default function KasirModulePC({
 }: KasirModulePCProps) {
   const [codeInput, setCodeInput] = useState("");
   const codeInputRef = useRef<HTMLInputElement>(null);
+  // Ref khusus untuk select Promo (migration 062). Terpisah dari input kode di atas.
+  const promoSelectRef = useRef<HTMLSelectElement>(null);
   const customerInputRef = useRef<HTMLInputElement>(null);
   const discountInputRef = useRef<HTMLInputElement>(null);
 
@@ -918,25 +931,36 @@ export default function KasirModulePC({
 
             <div>
               <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-zinc-600 dark:text-zinc-300">
-                Kode Promo / Voucher
+                Promo
               </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  disabled
-                  placeholder="KODE PROMO..."
-                  title="Fitur promo/voucher segera hadir"
-                  className="h-8 min-w-0 flex-1 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 text-right font-mono text-xs uppercase text-zinc-400 outline-none dark:border-zinc-800 dark:bg-zinc-900"
-                />
-                <button
-                  disabled
-                  className="h-8 w-16 shrink-0 rounded-md bg-zinc-100 text-xs font-semibold text-zinc-300 dark:bg-zinc-900 dark:text-zinc-600"
-                >
-                  Pakai
-                </button>
-              </div>
+              <select
+                ref={promoSelectRef}
+                value={selectedPromoId ?? ""}
+                disabled={eligiblePromos.length === 0}
+                onChange={(e) => onPromoChange(e.target.value || null)}
+                className="h-8 w-full rounded-md border border-zinc-200 bg-zinc-50 px-2 text-xs outline-none focus:border-lco-teal focus:ring-1 focus:ring-lco-teal disabled:text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900"
+              >
+                <option value="">
+                  {eligiblePromos.length === 0
+                    ? "Belum ada promo yang berlaku"
+                    : "Tanpa promo"}
+                </option>
+                {eligiblePromos.map((promo) => (
+                  <option key={promo.id} value={promo.id}>
+                    {promo.name} (
+                    {promo.type === "percent"
+                      ? `${promo.value}%`
+                      : formatRupiah(promo.value)}
+                    )
+                  </option>
+                ))}
+              </select>
+              {promoDiscount > 0 && (
+                <p className="mt-1 text-[10px] font-semibold text-lco-green">
+                  Potongan promo {formatRupiah(promoDiscount)}
+                </p>
+              )}
             </div>
-
             {/* Info poin loyalitas — menempati slot yang sama dengan kotak
                 peringatan poin di screenshot rujukan. */}
             {loyaltyEnabled && selectedCustomer && points > 0 && (

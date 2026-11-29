@@ -38,6 +38,9 @@ interface Params {
   cart: CartItem[];
   subtotal: number;
   discount: number;
+  /** ── TAMBAHAN (062) ── Promo yang aktif untuk keranjang ini. */
+  promoId?: string | null;
+  promoName?: string | null;
   tax: number;
   grandTotal: number;
   pointsBeingUsed: number;
@@ -77,6 +80,8 @@ export function useKasirCheckout({
   cart,
   subtotal,
   discount,
+  promoId = null,
+  promoName = null,
   tax,
   grandTotal,
   pointsBeingUsed,
@@ -141,6 +146,7 @@ export function useKasirCheckout({
         items: cart,
         subtotal,
         discount,
+        promoId,
         tax,
         total: grandTotal,
         paymentMethod: method,
@@ -158,6 +164,7 @@ export function useKasirCheckout({
       refetchCustomers();
 
       const receiptData = buildSaleReceipt({
+        promoName,
         branding: getReceiptBranding(posSettings, outlet, { withPromo: true }),
         receiptNo: result.receipt_no,
         createdAt: new Date().toISOString(),
@@ -220,6 +227,7 @@ export function useKasirCheckout({
         items: cart,
         subtotal,
         discount,
+        promoId,
         tax,
         total: grandTotal,
         payments: lines,
@@ -235,6 +243,7 @@ export function useKasirCheckout({
       const { totalPaid, methodLabel } = summarizeSplitPayment(lines);
 
       const receiptData = buildSaleReceipt({
+        promoName,
         branding: getReceiptBranding(posSettings, outlet, { withPromo: true }),
         receiptNo: result.receipt_no,
         createdAt: new Date().toISOString(),

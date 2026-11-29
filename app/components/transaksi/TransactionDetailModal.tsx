@@ -55,7 +55,9 @@ import { usePrinterProfiles } from "@/hooks/usePrinterProfiles";
 import { formatRupiah } from "@/lib/pos/cartLogic";
 import Modal from "@/app/components/ui/Modal";
 import IconButton from "@/app/components/ui/IconButton";
+import Button from "@/app/components/ui/Button";
 import { useToast } from "@/app/components/ui/useToast";
+import ExchangeModal from "./ExchangeModal";
 import DetailInfoSection from "./DetailInfoSection";
 import DetailItemsTable from "./DetailItemsTable";
 import DetailTotals from "./DetailTotals";
@@ -110,7 +112,12 @@ export default function TransactionDetailModal({
   const [returnQtyById, setReturnQtyById] = useState<Record<string, number>>(
     {},
   );
+  const [returnDamagedById, setReturnDamagedById] = useState<Record<string, number>>(
+    {},
+  );
   const [returnReason, setReturnReason] = useState("");
+  // Tukar barang (migration 065): modal terbuka dari panel retur.
+  const [isExchangeOpen, setIsExchangeOpen] = useState(false);
 
   const [voidReason, setVoidReason] = useState("");
 
@@ -134,6 +141,7 @@ export default function TransactionDetailModal({
     setMode("detail");
     setActionError(null);
     setReturnQtyById({});
+    setReturnDamagedById({});
     setReturnReason("");
     setVoidReason("");
     setIsPrintDropdownOpen(false);
@@ -262,12 +270,27 @@ export default function TransactionDetailModal({
     }
   }
 
+  // Baris retur dari panel retur, dipakai juga oleh Tukar Barang (migration 065).
+  function buildReturnItems() {
+    return Object.entries(returnQtyById)
+      .filter(([, qty]) => qty > 0)
+      .map(([transactionItemId, qty]) => ({
+        transactionItemId,
+        qty,
+        damagedQty: Math.min(returnDamagedById[transactionItemId] ?? 0, qty),
+      }));
+  }
+
   async function handleSubmitReturn() {
     if (!detail) return;
 
     const items = Object.entries(returnQtyById)
       .filter(([, qty]) => qty > 0)
-      .map(([transactionItemId, qty]) => ({ transactionItemId, qty }));
+      .map(([transactionItemId, qty]) => ({
+        transactionItemId,
+        qty,
+        damagedQty: Math.min(returnDamagedById[transactionItemId] ?? 0, qty),
+      }));
 
     if (items.length === 0) {
       setActionError("Isi minimal 1 qty item yang mau diretur.");
@@ -326,6 +349,7 @@ export default function TransactionDetailModal({
       setDetail(refreshed);
       setMode("detail");
       setReturnQtyById({});
+      setReturnDamagedById({});
       setReturnReason("");
     } catch (err) {
       setActionError(
@@ -516,8 +540,12 @@ export default function TransactionDetailModal({
               detail={detail}
               mode={mode}
               returnQtyById={returnQtyById}
+              returnDamagedById={returnDamagedById}
               onReturnQtyChange={(itemId, qty) =>
                 setReturnQtyById((prev) => ({ ...prev, [itemId]: qty }))
+              }
+              onReturnDamagedChange={(itemId, qty) =>
+                setReturnDamagedById((prev) => ({ ...prev, [itemId]: qty }))
               }
             />
 
@@ -549,6 +577,39 @@ export default function TransactionDetailModal({
                 isSubmitting={isSubmitting}
                 onCancel={() => setMode("detail")}
                 onSubmit={handleSubmitReturn}
+              />
+            )}
+
+            {mode === "retur" && canRetur && (
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={() => setIsExchangeOpen(true)}
+                >
+                  Tukar Barang
+                </Button>
+              </div>
+            )}
+
+            {isExchangeOpen && detail && (
+              <ExchangeModal
+                transactionId={detail.id}
+                returnItems={buildReturnItems()}
+                reason={returnReason}
+                onClose={() => setIsExchangeOpen(false)}
+                onDone={async () => {
+                  setIsExchangeOpen(false);
+                  onChanged();
+                  const refreshed = await getTransactionDetail(detail.id);
+                  setDetail(refreshed);
+                  setReturnQtyById({});
+                  setReturnDamagedById({});
+                  setReturnReason("");
+                  setMode("detail");
+                }}
               />
             )}
 

@@ -20,6 +20,8 @@ export type CreateProductInput = {
   is_active: boolean;
   /** Migration 045: tampilkan di Biaya Tambahan Kasir (stok tetap dihitung). */
   is_extra_charge?: boolean;
+  /** Migration 064: pakai tanggal kedaluwarsa per batch. */
+  has_expiry?: boolean;
   /** Migration 055: harga diisi kasir saat transaksi. Hanya untuk JASA, sell_price jadi harga acuan. */
   is_custom_price?: boolean;
   /** Migration 055: harga satuan terendah untuk produk harga bebas. Kosong = tanpa batas. */
@@ -167,6 +169,7 @@ export async function createProduct(
       photo_url: photoUrl || null,
       is_active: input.is_active,
       is_extra_charge: input.is_extra_charge ?? false,
+      has_expiry: isService ? false : (input.has_expiry ?? false),
       ...customPrice.fields,
     })
     .select("id")
@@ -340,6 +343,7 @@ export async function updateProduct(
       photo_url: photoUrl || null,
       is_active: input.is_active,
       is_extra_charge: input.is_extra_charge ?? false,
+      has_expiry: isService ? false : (input.has_expiry ?? false),
       ...customPrice.fields,
     })
     .eq("id", input.id)

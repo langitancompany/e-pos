@@ -36,6 +36,8 @@ export type ProductFormValues = {
   photo_url: string;
   is_active: boolean;
   is_extra_charge: boolean;
+  /** Produk stok: wajibkan tanggal kedaluwarsa per batch saat barang masuk. */
+  has_expiry: boolean;
   /** Hanya JASA: harga diisi kasir saat transaksi, harga jual jadi harga acuan. */
   is_custom_price: boolean;
   min_price: string;
@@ -79,6 +81,7 @@ const EMPTY_FORM: ProductFormValues = {
   photo_url: "",
   is_active: true,
   is_extra_charge: false,
+  has_expiry: false,
   is_custom_price: false,
   min_price: "",
 };
@@ -444,6 +447,27 @@ export default function ProdukForm({
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Untuk kantong plastik, paper bag, packaging, dll. Stok
                   tetap dihitung dan berkurang saat dijual.
+                </p>
+              </div>
+            </label>
+          )}
+
+          {form.type !== "JASA" && (
+            <label className="flex cursor-pointer items-center gap-3 rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/40">
+              <input
+                type="checkbox"
+                checked={form.has_expiry}
+                onChange={(e) => updateField("has_expiry", e.target.checked)}
+                disabled={saving}
+                className="h-4 w-4 rounded border-zinc-300 text-lco-green focus:ring-lco-teal"
+              />
+              <div>
+                <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                  Pakai tanggal kedaluwarsa
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Wajib mengisi tanggal kedaluwarsa setiap barang masuk. Stok
+                  terlama dijual lebih dulu, dan batch lewat tanggal dibuang otomatis.
                 </p>
               </div>
             </label>

@@ -131,6 +131,104 @@ const RECEIVABLE_BADGE: Record<
 
 // Modal Tandai Lunas.
 
+function WriteOffReceivableModal({
+  receivable,
+  onClose,
+  onWriteOff,
+}: {
+  receivable: ReceivableRow;
+  onClose: () => void;
+  onWriteOff: (paymentId: string, reason: string) => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  const handleSubmit = async () => {
+    if (!reason.trim()) {
+      setError("Alasan hapus buku wajib diisi.");
+      return;
+    }
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await onWriteOff(receivable.payment_id, reason);
+      setDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menghapus buku piutang.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal size="sm" layout="plain">
+      <div className="mb-4 flex items-center justify-between">
+        <h3 className="text-base font-semibold">Hapus Buku Piutang</h3>
+        <IconButton type="button" onClick={onClose} aria-label="Tutup" size="sm">
+          <X className="h-4 w-4" />
+        </IconButton>
+      </div>
+
+      {done ? (
+        <div className="space-y-4">
+          <div className="flex items-start gap-2 rounded-md border border-lco-teal/30 bg-lco-teal/10 p-3 text-xs text-lco-teal">
+            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            Piutang {receivable.receipt_no} sudah dihapus buku dan dicatat sebagai kerugian.
+          </div>
+          <Button type="button" onClick={onClose} size="lg" fullWidth>
+            Selesai
+          </Button>
+        </div>
+      ) : (
+        <>
+          <p className="mb-4 text-xs text-zinc-500">
+            Piutang yang dihapus buku keluar dari daftar piutang aktif dan dihitung sebagai
+            kerugian di Laba Rugi pada tanggal ini. Tindakan ini tidak bisa dibatalkan.
+          </p>
+          <div className="mb-4 space-y-1 rounded-md border border-zinc-200 p-3 text-xs dark:border-zinc-800">
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Struk</span>
+              <span className="font-mono">{receivable.receipt_no}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Pelanggan</span>
+              <span>{receivable.customer_name ?? "-"}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Nominal</span>
+              <span className="font-mono tabular-nums font-semibold">
+                {formatRupiah(receivable.amount)}
+              </span>
+            </div>
+          </div>
+          <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            Alasan
+          </label>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={2}
+            placeholder="Contoh: pelanggan pindah alamat, tidak bisa dihubungi"
+            className="mb-4 w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+          />
+          {error && <p className="mb-3 text-xs text-lco-coral">{error}</p>}
+          <div className="flex gap-3">
+            <Button type="button" onClick={onClose} disabled={isSubmitting} variant="secondary" size="sm" className="flex-1">
+              Batal
+            </Button>
+            <Button type="button" onClick={handleSubmit} disabled={isSubmitting} size="sm" className="flex-1">
+              {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Hapus Buku
+            </Button>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 function SettleReceivableModal({
   receivable,
   onClose,
@@ -510,11 +608,14 @@ function PerShiftTab({
 function PiutangTab({
   receivables,
   onSettle,
+  onWriteOff,
 }: {
   receivables: ReceivableRow[];
   onSettle: (paymentId: string) => Promise<void>;
+  onWriteOff: (paymentId: string, reason: string) => Promise<void>;
 }) {
   const [target, setTarget] = useState<ReceivableRow | null>(null);
+  const [writeOffTarget, setWriteOffTarget] = useState<ReceivableRow | null>(null);
 
   if (receivables.length === 0) {
     return (
@@ -578,13 +679,23 @@ function PiutangTab({
                   </td>
                   <td className="px-5 py-3 text-right">
                     {!row.is_settled && (
-                      <Button
-                        type="button"
-                        onClick={() => setTarget(row)}
-                        size="sm"
-                      >
-                        Tandai Lunas
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          onClick={() => setWriteOffTarget(row)}
+                          variant="secondary"
+                          size="sm"
+                        >
+                          Hapus Buku
+                        </Button>
+                        <Button
+                          type="button"
+                          onClick={() => setTarget(row)}
+                          size="sm"
+                        >
+                          Tandai Lunas
+                        </Button>
+                      </div>
                     )}
                     {row.is_settled && row.settled_at && (
                       <span className="flex items-center justify-end gap-1 text-[11px] text-zinc-400">
@@ -605,6 +716,14 @@ function PiutangTab({
           receivable={target}
           onClose={() => setTarget(null)}
           onSettle={onSettle}
+        />
+      )}
+
+      {writeOffTarget && (
+        <WriteOffReceivableModal
+          receivable={writeOffTarget}
+          onClose={() => setWriteOffTarget(null)}
+          onWriteOff={onWriteOff}
         />
       )}
     </>
@@ -635,6 +754,7 @@ export default function LaporanModule() {
     isReceivablesLoading,
     receivablesError,
     settleReceivable,
+    writeOffReceivable,
   } = useReports({
     salesRange: harianRange.dateRange,
     shiftRange: shiftRange.dateRange,
@@ -917,7 +1037,11 @@ export default function LaporanModule() {
             {activeTab === "laba" && <ProfitLossTab {...profitLoss} />}
             {activeTab === "shift" && <PerShiftTab shifts={shifts} />}
             {activeTab === "piutang" && (
-              <PiutangTab receivables={receivables} onSettle={settleReceivable} />
+              <PiutangTab
+                receivables={receivables}
+                onSettle={settleReceivable}
+                onWriteOff={writeOffReceivable}
+              />
             )}
           </div>
         )

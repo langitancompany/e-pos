@@ -63,8 +63,15 @@ interface ItemRow {
   product_name: string;
   qty: number;
   returned_qty: number;
+  returned_damaged_qty: number;
   subtotal: number;
   cost_snapshot: number | null;
+}
+
+interface WriteOffRawRow {
+  id: string;
+  transaction_id: string;
+  amount: number;
 }
 
 interface ExpenseRawRow {
@@ -141,7 +148,7 @@ export function useProfitLoss(
             supabase
               .from("transaction_items")
               .select(
-                "id, transaction_id, product_id, product_name, qty, returned_qty, subtotal, cost_snapshot",
+                "id, transaction_id, product_id, product_name, qty, returned_qty, returned_damaged_qty, subtotal, cost_snapshot",
               )
               .in("transaction_id", ids)
               .order("id", { ascending: true })
@@ -186,6 +193,36 @@ export function useProfitLoss(
           console.error("Gagal memuat nama kategori pengeluaran:", lookupError);
         }
 
+        // Hapus buku piutang dihitung di tanggal hapus buku (bukan tanggal jual),
+        // lalu disaring ke cabang aktif lewat transaksi asalnya.
+        const writtenOff = await fetchAllPages<WriteOffRawRow>((from, to) =>
+          supabase
+            .from("payments")
+            .select("id, transaction_id, amount")
+            .eq("method", "TEMPO")
+            .not("written_off_at", "is", null)
+            .gte("written_off_at", dateRange.start.toISOString())
+            .lte("written_off_at", dateRange.end.toISOString())
+            .order("id", { ascending: true })
+            .range(from, to),
+        );
+        const writeOffTxIds = Array.from(new Set(writtenOff.map((p) => p.transaction_id)));
+        const branchTxIds = new Set<string>();
+        for (const ids of chunkArray(writeOffTxIds, ID_CHUNK_SIZE)) {
+          const { data: txRows, error: txError } = await supabase
+            .from("transactions")
+            .select("id")
+            .in("id", ids)
+            .match(branchFilter(branchId));
+          if (txError) throw new Error(txError.message);
+          for (const row of (txRows ?? []) as { id: string }[]) {
+            branchTxIds.add(row.id);
+          }
+        }
+        const writeOffTotal = writtenOff
+          .filter((p) => branchTxIds.has(p.transaction_id))
+          .reduce((sum, p) => sum + Number(p.amount), 0);
+
         if (isCancelled) return;
 
         const grossSales = sales.reduce((sum, s) => sum + s.total, 0);
@@ -193,8 +230,8 @@ export function useProfitLoss(
 
         const costLines: ProfitLossCostLine[] = items.map((item) => ({
           qty: item.qty,
-          returnedGoodQty: item.returned_qty,
-          returnedDamagedQty: 0,
+          returnedGoodQty: item.returned_qty - item.returned_damaged_qty,
+          returnedDamagedQty: item.returned_damaged_qty,
           costSnapshot: item.cost_snapshot,
         }));
         const cogs = calcNetCogs(costLines);
@@ -214,7 +251,7 @@ export function useProfitLoss(
           refundTotal,
           cogs: cogs.cogs,
           totalExpenses: expenses.total,
-          writeOffTotal: 0,
+          writeOffTotal,
           orderCount: sales.length,
         });
 

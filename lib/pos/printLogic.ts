@@ -53,6 +53,8 @@ export interface ReceiptData {
   items: ReceiptItem[];
   subtotal: number;
   discount?: number;
+  /** Label baris diskon, mis. "Diskon (Promo Lebaran)". Default "Diskon". */
+  discountLabel?: string;
   tax?: number;
   total: number;
   method: string;
@@ -427,7 +429,7 @@ export const printThermalReceipt = (
           </tr>
           ${
             discount > 0
-              ? `<tr><td>Diskon</td><td class="text-right">-${formatMoney(discount)}</td></tr>`
+              ? `<tr><td>${escapeHtml(data.discountLabel ?? "Diskon")}</td><td class="text-right">-${formatMoney(discount)}</td></tr>`
               : ""
           }
           ${
@@ -618,7 +620,7 @@ export const printA6Nota = (data: ReceiptData, paperSize: "A6" | "A5" = "A6") =>
             <td>Subtotal</td>
             <td class="text-right">${formatMoney(data.subtotal)}</td>
           </tr>
-          ${discount > 0 ? `<tr><td>Diskon</td><td class="text-right">-${formatMoney(discount)}</td></tr>` : ""}
+          ${discount > 0 ? `<tr><td>${escapeHtml(data.discountLabel ?? "Diskon")}</td><td class="text-right">-${formatMoney(discount)}</td></tr>` : ""}
           ${tax > 0 ? `<tr><td>Pajak</td><td class="text-right">${formatMoney(tax)}</td></tr>` : ""}
           <tr class="total-row">
             <td class="font-bold">Total Tagihan</td>
@@ -831,7 +833,7 @@ function buildShareReceiptElement(data: ReceiptData): HTMLDivElement {
       <div style="border-top:1px dashed #a1a1aa;margin:10px 0;"></div>
       <table style="width:100%;font-size:13px;border-collapse:collapse;">
         <tr><td style="padding:2px 0;">Subtotal</td><td style="text-align:right;">${formatMoney(data.subtotal)}</td></tr>
-        ${discount > 0 ? `<tr><td style="padding:2px 0;">Diskon</td><td style="text-align:right;">-${formatMoney(discount)}</td></tr>` : ""}
+        ${discount > 0 ? `<tr><td style="padding:2px 0;">${escapeHtml(data.discountLabel ?? "Diskon")}</td><td style="text-align:right;">-${formatMoney(discount)}</td></tr>` : ""}
         ${tax > 0 ? `<tr><td style="padding:2px 0;">Pajak</td><td style="text-align:right;">${formatMoney(tax)}</td></tr>` : ""}
         <tr><td style="padding:6px 0 2px;font-weight:bold;">Total</td><td style="padding:6px 0 2px;text-align:right;font-weight:bold;">${formatMoney(data.total)}</td></tr>
         <tr><td style="padding:2px 0;">Bayar</td><td style="text-align:right;">${formatMoney(data.paidAmount)}</td></tr>

@@ -57,6 +57,8 @@ export interface ReceiveLine {
   qty: number;
   /** Null = harga beli tidak diisi. */
   unitCost: number | null;
+  /** "YYYY-MM-DD". Wajib untuk produk has_expiry, diabaikan untuk produk lain. */
+  expiresOn?: string | null;
 }
 
 export interface ReceiveStockParams {
@@ -235,6 +237,7 @@ export function useStockReceipts(): UseStockReceiptsResult {
           product_id: line.productId,
           qty: line.qty,
           unit_cost: line.unitCost,
+          expires_on: line.expiresOn || null,
         })),
         p_update_cost: updateCost,
         p_branch_id: getActiveBranchId(),

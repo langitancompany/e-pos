@@ -612,7 +612,7 @@ describe("returnTransaction", () => {
       name: "return_transaction",
       args: {
         p_transaction_id: "trx-1",
-        p_items: [{ transaction_item_id: "ti-1", qty: 2 }],
+        p_items: [{ transaction_item_id: "ti-1", qty: 2, damaged_qty: 0 }],
         p_reason: "rusak",
       },
     });

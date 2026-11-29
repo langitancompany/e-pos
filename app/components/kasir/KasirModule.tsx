@@ -51,6 +51,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useSettings } from "@/hooks/useSettings";
 import { usePrinterProfiles } from "@/hooks/usePrinterProfiles";
 import { normalizePhone } from "@/hooks/useCustomerAdmin";
+import { usePromos } from "@/hooks/usePromos";
+import { useExpiredStockSweep } from "@/hooks/useExpiredStock";
+import { eligiblePromos, promoDiscountFor } from "@/lib/pos/promoLogic";
 import {
   clearCart,
   getCartItemCount,
@@ -94,6 +97,7 @@ export default function KasirModule({
   // (beda dari potongan poin loyalitas — dua-duanya ADDITIF, lihat calcDiscount).
   const [manualDiscountInput, setManualDiscountInput] = useState("");
   const manualDiscount = parseDigits(manualDiscountInput);
+
 
   // ── Sesi kas / shift / cabang ──
   const session = useKasirShiftSession({
@@ -193,6 +197,19 @@ export default function KasirModule({
       loyaltyPointValue,
     ],
   );
+  // ── Promo (migration 062) ── Hanya promo yang berlaku untuk subtotal saat ini.
+  // Pilihan yang sudah tidak berlaku (belanja turun di bawah minimal) otomatis dilepas.
+  const { promos } = usePromos();
+  const [selectedPromoId, setSelectedPromoId] = useState<string | null>(null);
+
+  // Pembuangan batch kedaluwarsa (migration 064), dijalankan sekali saat kasir dibuka.
+  useExpiredStockSweep();
+  const eligible = useMemo(
+    () => eligiblePromos(promos, subtotal),
+    [promos, subtotal],
+  );
+  const activePromo = eligible.find((p) => p.id === selectedPromoId) ?? null;
+  const promoDiscount = activePromo ? promoDiscountFor(activePromo, subtotal) : 0;
   const discount = useMemo(
     () =>
       calcDiscount({
@@ -201,8 +218,9 @@ export default function KasirModule({
         manualDiscount,
         subtotal,
         tax,
+        promoDiscount,
       }),
-    [pointsBeingUsed, manualDiscount, subtotal, tax, loyaltyPointValue],
+    [pointsBeingUsed, manualDiscount, subtotal, tax, loyaltyPointValue, promoDiscount],
   );
   const grandTotal = calcGrandTotal(subtotal, discount, tax);
 
@@ -211,6 +229,8 @@ export default function KasirModule({
     cart,
     subtotal,
     discount,
+    promoId: activePromo?.id ?? null,
+    promoName: activePromo?.name ?? null,
     tax,
     grandTotal,
     pointsBeingUsed,
@@ -356,6 +376,10 @@ export default function KasirModule({
           subtotal={subtotal}
           tax={tax}
           discount={discount}
+          promoDiscount={promoDiscount}
+          eligiblePromos={eligible}
+          selectedPromoId={activePromo?.id ?? null}
+          onPromoChange={setSelectedPromoId}
           grandTotal={grandTotal}
           onUpdateQty={cartState.handleUpdateQty}
           onRemoveFromCart={cartState.handleRemoveFromCart}

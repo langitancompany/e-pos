@@ -70,11 +70,14 @@ export function calcDiscount(params: {
   manualDiscount: number;
   subtotal: number;
   tax: number;
+  /** Potongan promo (sudah dihitung di luar fungsi ini). Default 0. */
+  promoDiscount?: number;
 }): number {
   const { pointsBeingUsed, pointValue, manualDiscount, subtotal, tax } = params;
+  const promoPart = params.promoDiscount ?? 0;
   const loyaltyPart = pointsBeingUsed * pointValue;
-  const remainingCap = Math.max(subtotal + tax - loyaltyPart, 0);
-  return loyaltyPart + Math.min(manualDiscount, remainingCap);
+  const remainingCap = Math.max(subtotal + tax - loyaltyPart - promoPart, 0);
+  return promoPart + loyaltyPart + Math.min(manualDiscount, remainingCap);
 }
 
 export function calcGrandTotal(
@@ -283,6 +286,8 @@ export function buildSaleReceipt(params: {
   cart: CartItem[];
   subtotal: number;
   discount: number;
+  /** ── TAMBAHAN (062) ── Nama promo yang dipakai, untuk label baris diskon. */
+  promoName?: string | null;
   tax: number;
   total: number;
   paidAmount: number;
@@ -291,6 +296,7 @@ export function buildSaleReceipt(params: {
 }): ReceiptData {
   return {
     ...params.branding,
+    discountLabel: params.promoName ? `Diskon (${params.promoName})` : undefined,
     receiptNo: params.receiptNo,
     createdAt: params.createdAt,
     cashierName: params.cashierName,
