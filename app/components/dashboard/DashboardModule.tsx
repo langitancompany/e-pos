@@ -473,16 +473,6 @@ export default function DashboardModule({
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Tombol Buka Kasir, salah satu dari dua jalan masuk ke Kasir. */}
-            {onOpenKasir && (
-              <button
-                onClick={onOpenKasir}
-                className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-lco-green shadow-sm transition-colors duration-150 hover:bg-white/90"
-              >
-                <ShoppingCart className="h-4 w-4" />
-                Buka Kasir
-              </button>
-            )}
             {lastUpdatedAt && (
               <p className="hidden text-[11px] text-white/60 sm:block">
                 Diperbarui{" "}
@@ -508,6 +498,17 @@ export default function DashboardModule({
               )}
               Muat Ulang
             </button>
+            {/* Tombol Buka Kasir paling kanan: salah satu dari dua jalan masuk ke Kasir. */}
+            {onOpenKasir && (
+              <button
+                onClick={onOpenKasir}
+                type="button"
+                className="flex items-center gap-2 rounded-md border border-white bg-white px-4 py-2 text-sm font-semibold text-lco-green shadow-sm transition-colors duration-150 hover:bg-white/90"
+              >
+                <ShoppingCart className="h-4 w-4" />
+                Buka Kasir
+              </button>
+            )}
           </div>
         </div>
 
