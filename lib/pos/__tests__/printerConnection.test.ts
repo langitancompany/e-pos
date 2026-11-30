@@ -3,7 +3,10 @@ import {
   BLE_PRINTER_SERVICE_CANDIDATES,
   GENERIC_BLE_PRINTER_CHARACTERISTIC,
   GENERIC_BLE_PRINTER_SERVICE,
+  BLE_CHUNK_OPTIONS,
+  buildNativeQrBytes,
   buildReceiptBytes,
+  buildSpeedTestBytes,
   buildTestPrintBytes,
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
@@ -775,5 +778,117 @@ describe("writeToUsbPrinter", () => {
     dev.transferOut.mockRejectedValueOnce(new Error("stall"));
     await expect(writeToUsbPrinter(dev, data)).rejects.toThrow("stall");
     expect(dev.releaseInterface).toHaveBeenCalledWith(3);
+  });
+});
+
+describe("ketahanan koneksi", () => {
+  const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => i % 256);
+
+  it("Bluetooth sibuk ('already in progress'): potongan yang sama dicoba lagi", async () => {
+    vi.useFakeTimers();
+    const c = makeChar();
+    c.writeValueWithoutResponse.mockRejectedValueOnce(new Error("GATT operation already in progress."));
+    const p = writeToBluetoothPrinter(c, bytes(30));
+    await vi.advanceTimersByTimeAsync(200);
+    await p;
+    const lengths = c.writeValueWithoutResponse.mock.calls.map((call) => (call[0] as Uint8Array).length);
+    expect(lengths).toEqual([20, 20, 10]);
+  });
+
+  it("Bluetooth gagal di tengah: error membawa jumlah byte yang sudah terkirim", async () => {
+    vi.useFakeTimers();
+    const c = makeChar();
+    c.writeValueWithoutResponse
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("GATT Server is disconnected."));
+    const p = writeToBluetoothPrinter(c, bytes(50));
+    const assertion = expect(p).rejects.toMatchObject({ name: "PrinterWriteError", bytesSent: 20 });
+    await vi.advanceTimersByTimeAsync(100);
+    await assertion;
+  });
+
+  it("USB stall: endpoint dibersihkan lalu dikirim ulang sekali", async () => {
+    const dev = makeUsb();
+    const clearHalt = vi.fn(async () => {});
+    (dev as unknown as { clearHalt: typeof clearHalt }).clearHalt = clearHalt;
+    dev.transferOut
+      .mockResolvedValueOnce({ status: "stall", bytesWritten: 0 })
+      .mockResolvedValueOnce({ status: "ok", bytesWritten: 3 });
+    await writeToUsbPrinter(dev, new Uint8Array([1, 2, 3]));
+    expect(clearHalt).toHaveBeenCalledWith("out", 5);
+    expect(dev.transferOut).toHaveBeenCalledTimes(2);
+  });
+
+  it("USB tetap menolak setelah dibersihkan: error jelas", async () => {
+    const dev = makeUsb();
+    (dev as unknown as { clearHalt: () => Promise<void> }).clearHalt = async () => {};
+    dev.transferOut.mockResolvedValue({ status: "stall", bytesWritten: 0 });
+    await expect(writeToUsbPrinter(dev, new Uint8Array([1]))).rejects.toThrow(/menolak data/);
+    expect(dev.releaseInterface).toHaveBeenCalled();
+  });
+
+  it("USB banyak interface: pilih interface kelas printer (7)", async () => {
+    const dev = makeUsb({
+      configuration: {
+        interfaces: [
+          { interfaceNumber: 0, alternates: [{ interfaceClass: 3, endpoints: [{ direction: "out", endpointNumber: 2 }] }] },
+          { interfaceNumber: 1, alternates: [{ interfaceClass: 7, endpoints: [{ direction: "out", endpointNumber: 4 }] }] },
+        ],
+      },
+    });
+    await writeToUsbPrinter(dev, new Uint8Array([9]));
+    expect(dev.claimInterface).toHaveBeenCalledWith(1);
+    expect(dev.transferOut).toHaveBeenCalledWith(4, new Uint8Array([9]));
+  });
+});
+
+describe("cetak lebih ringan", () => {
+  const has = (haystack: Uint8Array, needle: number[]) => {
+    outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
+      return true;
+    }
+    return false;
+  };
+
+  it("QR bawaan printer: model 2, simpan data link, lalu cetak", () => {
+    const bytes = buildNativeQrBytes("https://a.co")!;
+    const url = Array.from(new TextEncoder().encode("https://a.co"));
+    expect(bytes.slice(0, 9)).toEqual([GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0]);
+    expect(has(Uint8Array.from(bytes), [GS, 0x28, 0x6b, url.length + 3, 0, 0x31, 0x50, 0x30, ...url])).toBe(true);
+    expect(bytes.slice(-8)).toEqual([GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30]);
+    expect(buildNativeQrBytes("")).toBeNull();
+    expect(buildNativeQrBytes("x".repeat(301))).toBeNull();
+  });
+
+  it("struk dengan nativeQrUrl: memakai QR bawaan, bukan bitmap", () => {
+    const raster = new Uint8Array([GS, 0x76, 0x30, 0x00, 4, 0, 8, 0, ...new Uint8Array(32).fill(1)]);
+    const qr = { dataUrl: "", width: 32, height: 8, raster } as never;
+    const bytes = buildReceiptBytes({ ...sale, promoText: "Ikuti kami" }, null, qr, { nativeQrUrl: "https://a.co" });
+    expect(has(bytes, [GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30])).toBe(true);
+    expect(has(bytes, [GS, 0x76, 0x30])).toBe(false);
+    expect(new TextDecoder().decode(bytes)).toContain("Ikuti kami");
+  });
+
+  it("tes print bawaan tanpa contoh QR; dengan opsi ada contoh QR", () => {
+    expect(has(buildTestPrintBytes("T", "P"), [GS, 0x28, 0x6b])).toBe(false);
+    expect(has(buildTestPrintBytes("T", "P", { nativeQrSample: true }), [GS, 0x28, 0x6b])).toBe(true);
+  });
+
+  it("halaman uji kecepatan: label ukuran; potong kertas hanya di blok terakhir", () => {
+    const first = decode(buildSpeedTestBytes(20, false));
+    expect(first.lines).toContain("UKURAN KIRIM 20");
+    expect(first.commands).toContain("GS v 0 48x24");
+    expect(first.commands.some((c) => c.startsWith("GS V"))).toBe(false);
+    const last = decode(buildSpeedTestBytes(500, true));
+    expect(last.commands.slice(-1)).toEqual(["GS V 66 0"]);
+    expect(BLE_CHUNK_OPTIONS[0]).toBe(20);
+  });
+
+  it("ukuran kirim per printer menang atas bawaan", async () => {
+    const c = makeChar();
+    await writeToBluetoothPrinter(c, Uint8Array.from({ length: 250 }, (_, i) => i % 256), { chunkSize: 100 });
+    const lengths = c.writeValueWithoutResponse.mock.calls.map((call) => (call[0] as Uint8Array).length);
+    expect(lengths).toEqual([100, 100, 50]);
   });
 });

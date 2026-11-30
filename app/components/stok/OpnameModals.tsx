@@ -62,12 +62,7 @@ function ModalHeader({
         <ClipboardList className="h-4 w-4 text-lco-teal" />
         {title}
       </h3>
-      <IconButton
-        type="button"
-        onClick={onClose}
-        aria-label="Tutup"
-        size="sm"
-      >
+      <IconButton type="button" onClick={onClose} aria-label="Tutup" size="sm">
         <X className="h-4 w-4" />
       </IconButton>
     </div>
@@ -123,7 +118,9 @@ export function OpnameStartModal({
         note,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memulai sesi opname.");
+      setError(
+        err instanceof Error ? err.message : "Gagal memulai sesi opname.",
+      );
       setIsSaving(false);
     }
   };
@@ -160,8 +157,8 @@ export function OpnameStartModal({
             ))}
           </Select>
           <p className="mt-1 text-[11px] text-zinc-400">
-            {formatNumber(productCount)} produk akan masuk daftar hitung.
-            Produk jasa dan produk yang sudah dihapus tidak ikut.
+            {formatNumber(productCount)} produk akan masuk daftar hitung. Produk
+            jasa dan produk yang sudah dihapus tidak ikut.
           </p>
         </div>
 
@@ -176,10 +173,11 @@ export function OpnameStartModal({
         </div>
 
         <p className="rounded-md border border-zinc-200 p-3 text-[11px] leading-relaxed text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-          Toko tetap boleh berjualan selama opname. Selisih dihitung terhadap
-          stok sistem pada saat tiap produk dihitung, jadi penjualan di
-          tengah opname tidak dianggap selisih. Satu produk hanya bisa ada di
-          satu sesi yang sedang berjalan.
+          Stok sistem dicatat saat sesi dimulai. Toko tetap boleh berjualan
+          selama opname. Jika stok produk berubah karena penjualan sebelum
+          hitungan disimpan, hitungan produk itu ditolak dan perlu dihitung
+          ulang setelah Perbarui Stok Sistem. Satu produk hanya bisa ada di satu
+          sesi yang sedang berjalan.
         </p>
       </div>
 
@@ -276,11 +274,16 @@ export function OpnameFinalizeModal({
   if (result) {
     return (
       <Modal size="lg">
-        <ModalHeader title={`Opname #${result.number} Selesai`} onClose={handleClose} />
+        <ModalHeader
+          title={`Opname #${result.number} Selesai`}
+          onClose={handleClose}
+        />
 
         <div className="flex items-start gap-2 text-sm text-lco-green dark:text-lco-teal">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>Selisih sudah diterapkan ke stok dan tercatat di riwayat mutasi.</span>
+          <span>
+            Selisih sudah diterapkan ke stok dan tercatat di riwayat mutasi.
+          </span>
         </div>
 
         <dl className="mt-4 space-y-2 text-sm">
@@ -304,7 +307,9 @@ export function OpnameFinalizeModal({
           </div>
           {result.skipped_count > 0 && (
             <div className="flex items-center justify-between">
-              <dt className="text-zinc-500">Dilewati (produk dihapus / jadi jasa)</dt>
+              <dt className="text-zinc-500">
+                Dilewati (produk dihapus / jadi jasa)
+              </dt>
               <dd className="font-mono tabular-nums">
                 {formatNumber(result.skipped_count)}
               </dd>
@@ -337,11 +342,14 @@ export function OpnameFinalizeModal({
 
   return (
     <Modal size="lg">
-      <ModalHeader title={`Selesaikan Opname #${sessionNumber}`} onClose={onClose} />
+      <ModalHeader
+        title={`Selesaikan Opname #${sessionNumber}`}
+        onClose={onClose}
+      />
 
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Tinjau ringkasan di bawah. Setelah diterapkan, stok berubah dan sesi
-        ini tidak bisa diubah lagi.
+        Tinjau ringkasan di bawah. Setelah diterapkan, stok berubah dan sesi ini
+        tidak bisa diubah lagi.
       </p>
 
       <dl className="mt-4 space-y-2 text-sm">
@@ -353,11 +361,15 @@ export function OpnameFinalizeModal({
         </div>
         <div className="flex items-center justify-between">
           <dt className="text-zinc-500">Cocok dengan stok sistem</dt>
-          <dd className="font-mono tabular-nums">{formatNumber(stats.matched)}</dd>
+          <dd className="font-mono tabular-nums">
+            {formatNumber(stats.matched)}
+          </dd>
         </div>
         <div className="flex items-center justify-between">
           <dt className="text-zinc-500">Ada selisih</dt>
-          <dd className="font-mono tabular-nums">{formatNumber(stats.withDiff)}</dd>
+          <dd className="font-mono tabular-nums">
+            {formatNumber(stats.withDiff)}
+          </dd>
         </div>
         <div className="flex items-center justify-between">
           <dt className="text-zinc-500">Stok lebih / kurang</dt>
@@ -366,7 +378,9 @@ export function OpnameFinalizeModal({
               +{formatNumber(stats.plusQty)}
             </span>
             {" / "}
-            <span className="text-lco-coral">-{formatNumber(stats.minusQty)}</span>
+            <span className="text-lco-coral">
+              -{formatNumber(stats.minusQty)}
+            </span>
           </dd>
         </div>
         <div className="flex items-center justify-between border-t border-zinc-200 pt-2 dark:border-zinc-800">
@@ -385,8 +399,8 @@ export function OpnameFinalizeModal({
         <div className="mt-4 flex items-start gap-2 rounded-md border border-lco-mustard/40 p-3 text-xs text-zinc-600 dark:text-zinc-400">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-lco-mustard" />
           <span>
-            {formatNumber(stats.uncounted)} produk belum dihitung. Stoknya
-            tidak akan diubah.
+            {formatNumber(stats.uncounted)} produk belum dihitung. Stoknya tidak
+            akan diubah.
           </span>
         </div>
       )}
@@ -489,7 +503,10 @@ export function OpnameCancelModal({
 
   return (
     <Modal size="lg">
-      <ModalHeader title={`Batalkan Opname #${sessionNumber}`} onClose={onClose} />
+      <ModalHeader
+        title={`Batalkan Opname #${sessionNumber}`}
+        onClose={onClose}
+      />
 
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         Stok tidak akan berubah sama sekali.
@@ -561,7 +578,9 @@ export function OpnamePrintModal({
   const [onlyUncounted, setOnlyUncounted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const uncountedCount = items.filter((item) => item.counted_qty === null).length;
+  const uncountedCount = items.filter(
+    (item) => item.counted_qty === null,
+  ).length;
   const printCount = onlyUncounted ? uncountedCount : items.length;
 
   const handlePrint = () => {
@@ -600,8 +619,8 @@ export function OpnamePrintModal({
           <span>
             Cetak kolom Stok Sistem
             <span className="block text-xs text-zinc-400">
-              Bawaan dimatikan (hitung buta): penghitung yang tahu angka
-              sistem cenderung menyamakan hasilnya.
+              Bawaan dimatikan (hitung buta): penghitung yang tahu angka sistem
+              cenderung menyamakan hasilnya.
             </span>
           </span>
         </label>

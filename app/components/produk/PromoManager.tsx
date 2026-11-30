@@ -52,7 +52,7 @@ export default function PromoManager() {
           Promo otomatis dihitung di server saat transaksi disimpan. Kasir
           memilihnya di kolom Promo pada layar Kasir (mode PC).
         </p>
-        <Button type="button" size="sm" onClick={() => setEditing("new")}>
+        <Button type="button" size="lg" onClick={() => setEditing("new")}>
           <Plus className="h-3.5 w-3.5" />
           Tambah Promo
         </Button>
@@ -235,7 +235,7 @@ function PromoFormModal({
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             Promo &quot;{name}&quot; tersimpan.
           </div>
-          <Button type="button" onClick={onClose} size="lg" fullWidth>
+          <Button type="button" onClick={onClose} size="md" fullWidth>
             Selesai
           </Button>
         </div>
@@ -320,7 +320,7 @@ function PromoFormModal({
               onClick={onClose}
               disabled={isSubmitting}
               variant="secondary"
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Batal
@@ -329,7 +329,7 @@ function PromoFormModal({
               type="button"
               onClick={handleSubmit}
               disabled={isSubmitting}
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Simpan

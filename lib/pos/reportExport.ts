@@ -44,6 +44,8 @@
 import { jsPDF } from "jspdf";
 import { toPng } from "html-to-image";
 import { downloadXlsx, type XlsxSheet } from "@/lib/pos/xlsxWriter";
+import type { ProfitLossResult } from "./profitLossLogic";
+import type { ExpenseBreakdown, ProductProfitRow } from "./profitLossBreakdown";
 import type {
   SalesSummary,
   DailySalesPoint,
@@ -118,6 +120,15 @@ export interface ReportExcelPayload {
   daily: DailySalesPoint[];
   shifts: ShiftReportRow[];
   receivables: ReceivableRow[];
+  /** ── TAMBAHAN (laba) ── Bila ada, ditambahkan sheet Laba Rugi dan Laba per Produk. */
+  profitLoss?: ReportProfitLossPayload;
+}
+
+export interface ReportProfitLossPayload {
+  rangeLabel: string;
+  pnl: ProfitLossResult;
+  expenses: ExpenseBreakdown;
+  products: ProductProfitRow[];
 }
 
 /**
@@ -230,6 +241,50 @@ export async function exportReportToExcel(
     rows: piutangRows,
     colWidths: [20, 20, 16, 16, 14, 20],
   });
+
+  if (payload.profitLoss) {
+    const { rangeLabel, pnl, expenses, products } = payload.profitLoss;
+
+    const labaRows: (string | number)[][] = [
+      ["Laba Rugi"],
+      ["Rentang", rangeLabel],
+      [],
+      ["Penjualan kotor", pnl.grossSales],
+      ["Retur (refund)", -pnl.refundTotal],
+      ["Penjualan bersih", pnl.netRevenue],
+      ["HPP bersih", -pnl.cogs],
+      ["Laba kotor", pnl.grossProfit],
+      ["Margin laba kotor (%)", pnl.grossMarginPct],
+      [],
+      ["Pengeluaran operasional", -pnl.totalExpenses],
+      ["Kerugian piutang (hapus buku)", -pnl.writeOffTotal],
+      ["Laba bersih", pnl.netProfit],
+      ["Margin laba bersih (%)", pnl.netMarginPct],
+      [],
+      ["Rincian pengeluaran"],
+      ["Kategori", "Jumlah", "Persen"],
+      ...expenses.lines.map((line) => [line.name, line.amount, line.percentage]),
+    ];
+    sheets.push({ name: "Laba Rugi", rows: labaRows, colWidths: [34, 18, 12] });
+
+    const productRows: (string | number)[][] = [
+      ["Produk", "Qty", "Penjualan Bersih", "HPP Bersih", "Laba Kotor", "Margin (%)", "Catatan"],
+      ...products.map((row) => [
+        row.name,
+        row.qty,
+        row.revenue,
+        row.cogs,
+        row.grossProfit,
+        row.marginPct,
+        row.hasUnknownCost ? "HPP belum lengkap" : "",
+      ]),
+    ];
+    sheets.push({
+      name: "Laba per Produk",
+      rows: productRows,
+      colWidths: [32, 10, 18, 18, 18, 12, 20],
+    });
+  }
 
   await downloadXlsx(sheets, `${buildFileBaseName("Laporan-LCO-POS")}.xlsx`);
 }

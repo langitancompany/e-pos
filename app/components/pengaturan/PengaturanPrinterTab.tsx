@@ -17,6 +17,7 @@
 import { useState } from "react";
 import {
   Bluetooth,
+  Gauge,
   Loader2,
   Pencil,
   Printer as PrinterIcon,
@@ -29,11 +30,14 @@ import {
 import { useSettings } from "@/hooks/useSettings";
 import {
   usePrinterProfiles,
+  type PrintOptionsPatch,
   type PrinterConnectionType,
   type PrinterProfile,
   type PrinterStatus,
 } from "@/hooks/usePrinterProfiles";
+import { BLE_CHUNK_OPTIONS } from "@/lib/pos/printerConnection";
 import Button from "@/app/components/ui/Button";
+import Select from "@/app/components/ui/Select";
 import { useToast } from "@/app/components/ui/useToast";
 
 const GHOST_ICON_CLASS =
@@ -91,6 +95,8 @@ export default function PengaturanPrinterTab() {
     setDefaultPrinter,
     renamePrinter,
     removePrinter,
+    updatePrintOptions,
+    runSpeedTest,
   } = usePrinterProfiles();
 
   const { notify, toastElement } = useToast();
@@ -121,6 +127,20 @@ export default function PengaturanPrinterTab() {
     } else if (result.error !== "Dibatalkan.") {
       notify(`${profile.name}: ${result.error}`, "error");
     }
+  }
+
+  async function handleSpeedTest(profile: PrinterProfile) {
+    const result = await runSpeedTest(profile.id);
+    if (!result.ok) {
+      notify(`${profile.name}: ${result.error}`, "error");
+      return;
+    }
+    const lastAccepted = result.tested[result.tested.length - 1];
+    notify(
+      result.rejectedAt
+        ? `Browser menolak ukuran ${result.rejectedAt}. Cek kertas, lalu pilih angka terbesar yang tercetak rapi (maksimal ${lastAccepted ?? 20}).`
+        : "Halaman uji tercetak. Pilih angka terbesar yang tercetak rapi di kertas.",
+    );
   }
 
   function handleRemove(profile: PrinterProfile) {
@@ -211,6 +231,8 @@ export default function PengaturanPrinterTab() {
               onSetDefault={() => setDefaultPrinter(profile.id)}
               onRename={(name) => renamePrinter(profile.id, name)}
               onRemove={() => handleRemove(profile)}
+              onUpdateOptions={(patch) => updatePrintOptions(profile.id, patch)}
+              onSpeedTest={() => void handleSpeedTest(profile)}
             />
           ))}
         </div>
@@ -228,6 +250,8 @@ interface PrinterCardProps {
   onSetDefault: () => void;
   onRename: (name: string) => void;
   onRemove: () => void;
+  onUpdateOptions: (patch: PrintOptionsPatch) => void;
+  onSpeedTest: () => void;
 }
 
 function PrinterCard({
@@ -239,6 +263,8 @@ function PrinterCard({
   onSetDefault,
   onRename,
   onRemove,
+  onUpdateOptions,
+  onSpeedTest,
 }: PrinterCardProps) {
   const [isEditingName, setIsEditingName] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
@@ -309,6 +335,74 @@ function PrinterCard({
         <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
         <span className={statusMeta.text}>{statusMeta.label}</span>
       </div>
+
+      {!isBrowserPrinter && (
+        <div className="mt-4 space-y-3 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-900/60">
+          {profile.connectionType === "bluetooth" && (
+            <div>
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor={`chunk-${profile.id}`}
+                  className="text-xs font-medium text-zinc-600 dark:text-zinc-300"
+                >
+                  Ukuran kirim
+                </label>
+                <Select
+                  id={`chunk-${profile.id}`}
+                  size="xs"
+                  value={String(profile.bleChunkSize ?? 20)}
+                  disabled={isBusy}
+                  onChange={(event) =>
+                    onUpdateOptions({
+                      bleChunkSize: Number(event.target.value),
+                    })
+                  }
+                >
+                  {BLE_CHUNK_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size === 20 ? "20 (paling aman)" : size}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={onSpeedTest}
+                  className="ml-auto"
+                >
+                  <Gauge className="h-3.5 w-3.5" />
+                  Uji Kecepatan
+                </Button>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
+                Makin besar makin cepat dan cetak tidak tersendat. Tekan Uji
+                Kecepatan, lalu pilih angka terbesar yang tercetak rapi di
+                kertas.
+              </p>
+            </div>
+          )}
+          <label className="flex items-start gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={profile.nativeQr ?? false}
+              disabled={isBusy}
+              onChange={(event) =>
+                onUpdateOptions({ nativeQr: event.target.checked })
+              }
+            />
+            <span>
+              <span className="font-medium">QR bawaan printer</span>
+              <span className="block text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
+                QR digambar oleh printer sendiri, jauh lebih cepat. Nyalakan
+                hanya kalau QR muncul di Tes Print.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
 
       <div className="mt-4 border-t border-zinc-100 pt-3 dark:border-zinc-900" />
 

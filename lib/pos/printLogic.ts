@@ -44,6 +44,8 @@ export interface ReceiptData {
   footerText?: string;
   /** Dari header struk outlet (migration 048). Kosong/undefined -> tidak dicetak. */
   headerText?: string;
+  /** Lebar kertas thermal outlet. 58mm = 32 kolom, 80mm (bawaan) = 48 kolom di jalur Bluetooth/USB. */
+  paperWidth?: "58mm" | "80mm";
   /** Nomor struk asli, mis. LCO-STR/26/09/000001. Wajib — sebelumnya tidak pernah ditampilkan. */
   receiptNo: string;
   /** ISO datetime transaksi. Kalau tidak dikirim (transaksi baru), pakai waktu sekarang. */

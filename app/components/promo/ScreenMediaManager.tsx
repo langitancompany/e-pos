@@ -128,7 +128,7 @@ export default function ScreenMediaManager({
             <QrCode className="h-4 w-4" />
             Link & QR
           </Button>
-          <Button
+          <Button size="lg"
             type="button"
             onClick={() => {
               setActionError("");

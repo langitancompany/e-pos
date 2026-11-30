@@ -146,7 +146,7 @@ function ConfirmModal({
       <h3 className="mb-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h3>
       <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">{message}</p>
       <div className="flex justify-end gap-2">
-        <Button type="button" onClick={onClose} disabled={busy} variant="secondary" size="sm">
+        <Button type="button" onClick={onClose} disabled={busy} variant="secondary" size="md">
           Batal
         </Button>
         <Button
@@ -342,7 +342,7 @@ function ProfileModal({
         </div>
 
         <div className="flex justify-end gap-3 border-t border-zinc-100 px-5 py-4 dark:border-zinc-800">
-          <Button type="button" onClick={onClose} disabled={saving} variant="secondary" size="sm">
+          <Button type="button" onClick={onClose} disabled={saving} variant="secondary" size="md">
             Batalkan
           </Button>
           <Button type="submit" disabled={saving} size="sm">
@@ -509,7 +509,7 @@ function DetailView({
               {user.is_active ? "Nonaktifkan" : "Aktifkan Kembali"}
             </Button>
             {canDelete && (
-              <Button type="button" onClick={onDelete} variant="danger" size="sm">
+              <Button type="button" onClick={onDelete} variant="danger" size="md">
                 <Trash2 className="h-3.5 w-3.5" /> Hapus User
               </Button>
             )}
@@ -531,7 +531,7 @@ function DetailView({
               </div>
             </div>
             {!superAdmin && !readOnly && (
-              <Button type="button" onClick={onAddModule} size="sm" className="shrink-0">
+              <Button type="button" onClick={onAddModule} size="lg" className="shrink-0">
                 + Tambah Akses Modul
               </Button>
             )}
@@ -555,7 +555,7 @@ function DetailView({
                 Ada perubahan hak akses yang belum disimpan.
               </p>
               <div className="flex justify-end gap-2">
-                <Button type="button" onClick={onReset} disabled={saving} variant="secondary" size="sm">
+                <Button type="button" onClick={onReset} disabled={saving} variant="secondary" size="md">
                   Batalkan
                 </Button>
                 <Button type="button" onClick={onSave} disabled={saving} size="sm">
@@ -902,7 +902,7 @@ export default function PengaturanAdminTab() {
               onClick={openNewUser}
               disabled={!canCreateUser}
               title={!canCreateUser ? "Butuh izin “Kelola User · Tambah”" : undefined}
-              size="sm"
+              size="lg"
             >
               <UserPlus className="h-4 w-4" />
               Tambah User

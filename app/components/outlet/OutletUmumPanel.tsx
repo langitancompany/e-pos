@@ -339,7 +339,7 @@ export default function OutletUmumPanel() {
         <Button
           type="submit"
           disabled={isSaving}
-          size="lg"
+          size="md"
         >
           {isSaving ? (
             <Loader2 className="h-4 w-4 animate-spin" />

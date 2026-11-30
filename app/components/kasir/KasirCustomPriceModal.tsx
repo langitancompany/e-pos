@@ -151,7 +151,7 @@ export default function KasirCustomPriceModal({
         )}
 
         <div className="flex gap-3">
-          <Button type="button" variant="secondary" size="lg" onClick={onClose} className="flex-1">
+          <Button type="button" variant="secondary" size="md" onClick={onClose} className="flex-1">
             Batal
           </Button>
           <Button type="submit" size="lg" className="flex-1">

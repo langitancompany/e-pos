@@ -70,6 +70,7 @@ interface MinimalUsbEndpoint {
 }
 
 interface MinimalUsbAlternateInterface {
+  interfaceClass?: number;
   endpoints: MinimalUsbEndpoint[];
 }
 
@@ -98,11 +99,20 @@ export interface MinimalUsbDevice {
     endpointNumber: number,
     data: BufferSource,
   ): Promise<{ status: "ok" | "stall" | "babble"; bytesWritten: number }>;
+  clearHalt?(direction: "in" | "out", endpointNumber: number): Promise<void>;
+}
+
+export interface UsbConnectionEvent {
+  device: MinimalUsbDevice;
 }
 
 interface MinimalUsb {
   requestDevice(options: { filters: unknown[] }): Promise<MinimalUsbDevice>;
   getDevices(): Promise<MinimalUsbDevice[]>;
+  addEventListener?(
+    type: "connect" | "disconnect",
+    listener: (event: UsbConnectionEvent) => void,
+  ): void;
 }
 
 type NavigatorWithPrinterApis = Navigator & {
@@ -158,6 +168,7 @@ const GS = 0x1d;
 export function buildTestPrintBytes(
   storeName: string,
   printerName: string,
+  options: { nativeQrSample?: boolean } = {},
 ): Uint8Array {
   const encoder = new TextEncoder();
   const bytes: number[] = [];
@@ -179,8 +190,68 @@ export function buildTestPrintBytes(
   text("Kalau teks ini tercetak rapi,\n");
   text("printer sudah terhubung dengan\n");
   text("benar dan siap dipakai.\n");
+  if (options.nativeQrSample) {
+    text("-".repeat(RECEIPT_WIDTH) + "\n");
+    text("Kalau kotak QR muncul di bawah ini,\n");
+    text("nyalakan 'QR bawaan printer'.\n");
+    const qr = buildNativeQrBytes("https://langitan.co");
+    if (qr) bytes.push(...qr);
+    text("\n");
+  }
   raw(ESC, 0x4a, FEED_BEFORE_CUT_DOTS); // ruang kosong sebelum potong
   raw(GS, 0x56, 0x42, 0x00); // potong kertas parsial (didukung kebanyakan printer mini)
+  return new Uint8Array(bytes);
+}
+
+// QR bawaan printer (GS ( k, model 2). Printer menggambar QR sendiri dari teks link, jadi yang dikirim
+// hanya puluhan byte, bukan bitmap ribuan byte. Tidak semua printer murah mendukungnya, karena itu
+// dipakai hanya kalau "QR bawaan printer" dinyalakan di Pengaturan Printer setelah tes print.
+const NATIVE_QR_MODULE_DOTS = 6; // ukuran satu kotak QR (titik). 6 = kira-kira 25-30 mm untuk link pendek.
+
+export function buildNativeQrBytes(url: string, moduleDots = NATIVE_QR_MODULE_DOTS): number[] | null {
+  const data = Array.from(new TextEncoder().encode(url));
+  if (data.length === 0 || data.length > 300) return null;
+  const storeLen = data.length + 3;
+  return [
+    GS, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0x00, // model 2
+    GS, 0x28, 0x6b, 3, 0, 0x31, 0x43, moduleDots, // ukuran kotak
+    GS, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31, // koreksi error M
+    GS, 0x28, 0x6b, storeLen & 0xff, (storeLen >> 8) & 0xff, 0x31, 0x50, 0x30, ...data, // simpan data
+    GS, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30, // cetak
+  ];
+}
+
+// Ukuran potongan yang diuji di "Uji Kecepatan". Diuji dari kecil ke besar: begitu satu ukuran
+// terlalu besar untuk printer, sisa halaman rusak, jadi angka terakhir yang tercetak rapi adalah batasnya.
+export const BLE_CHUNK_OPTIONS = [20, 60, 100, 180, 240, 500] as const;
+
+/** Satu blok halaman uji kecepatan: judul, pita bitmap, dan teks pola. Dikirim dengan ukuran potongan `chunkSize`. */
+export function buildSpeedTestBytes(chunkSize: number, isLast: boolean): Uint8Array {
+  const encoder = new TextEncoder();
+  const bytes: number[] = [];
+  const raw = (...values: number[]) => bytes.push(...values);
+  const text = (value: string) => bytes.push(...Array.from(encoder.encode(value)));
+
+  raw(ESC, 0x40);
+  raw(ESC, 0x61, 0x01);
+  raw(ESC, 0x45, 0x01);
+  text(`UKURAN KIRIM ${chunkSize}\n`);
+  raw(ESC, 0x45, 0x00);
+  // Pita bitmap 24 baris bermotif kotak-kotak: kalau ada data hilang, motifnya bergeser atau rusak.
+  const rowBytes = 48;
+  raw(GS, 0x76, 0x30, 0x00, rowBytes, 0, 24, 0);
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < rowBytes; x++) raw((y >> 2) % 2 === (x % 2) ? 0xf0 : 0x0f);
+  }
+  raw(0x0a);
+  const pattern = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  text(`${pattern}\n${pattern}\n`);
+  text(`>> ${chunkSize} RAPI <<\n\n`);
+  if (isLast) {
+    text("Pilih angka TERBESAR yang\ntercetak rapi di atas.\n");
+    raw(ESC, 0x4a, FEED_BEFORE_CUT_DOTS);
+    raw(GS, 0x56, 0x42, 0x00);
+  }
   return new Uint8Array(bytes);
 }
 
@@ -191,8 +262,24 @@ export function buildTestPrintBytes(
 // RPP02N_BLE memakai 80mm. Kalau dipakai 58mm, ubah ke 32. Teks besar (ESC ! 0x30) hanya muat 24.
 const RECEIPT_WIDTH = 48;
 
+// Lebar baris struk yang sedang dibangun. Diatur di awal buildReceiptBytes() dari data.paperWidth
+// (58mm = 32 kolom, 80mm = 48 kolom) dan dikembalikan setelah selesai. Builder berjalan sinkron,
+// jadi tidak ada dua struk yang dibangun bersamaan.
+let receiptCols = RECEIPT_WIDTH;
+
+export function receiptColumnsFor(paper?: "58mm" | "80mm" | null): number {
+  return paper === "58mm" ? 32 : RECEIPT_WIDTH;
+}
+
+/** Teks dari kolom isian (bisa berisi Enter): tiap paragraf dipecah per kata, baris kosong dipertahankan. */
+function paragraphLines(value: string): string[] {
+  return value
+    .split(/\r?\n/)
+    .flatMap((paragraph) => (paragraph.trim() ? wrapBalanced(paragraph) : [""]));
+}
+
 /** Pecah teks per kata supaya tidak terpotong di tengah kata. */
-function wrapText(value: string, width = RECEIPT_WIDTH): string[] {
+function wrapText(value: string, width = receiptCols): string[] {
   const out: string[] = [];
   let current = "";
   for (const word of value.split(/\s+/).filter(Boolean)) {
@@ -214,7 +301,7 @@ function wrapText(value: string, width = RECEIPT_WIDTH): string[] {
 }
 
 /** Pecah per kata, lalu seimbangkan panjang baris agar tidak ada satu kata yatim. Jumlah baris sama dengan wrapText(). */
-function wrapBalanced(value: string, width = RECEIPT_WIDTH): string[] {
+function wrapBalanced(value: string, width = receiptCols): string[] {
   const lines = wrapText(value, width);
   if (lines.length < 2) return lines;
   const words = value.split(/\s+/).filter(Boolean);
@@ -229,7 +316,7 @@ function wrapBalanced(value: string, width = RECEIPT_WIDTH): string[] {
 
 /** "Label : nilai" — nilai panjang turun ke baris berikutnya, sejajar dengan nilai di atasnya. */
 function labelLines(label: string, value: string): string[] {
-  const parts = wrapText(value, RECEIPT_WIDTH - label.length);
+  const parts = wrapText(value, receiptCols - label.length);
   if (parts.length === 0) return [label.trimEnd()];
   return parts.map((part, i) => (i === 0 ? label : " ".repeat(label.length)) + part);
 }
@@ -238,7 +325,7 @@ function labelLines(label: string, value: string): string[] {
 const FEED_BEFORE_CUT_DOTS = 160;
 
 /** Ratakan `left` di kiri dan `right` di kanan dalam `width` karakter (mis. "Total" ...... "15.000"). */
-function padLine(left: string, right: string, width = RECEIPT_WIDTH): string {
+function padLine(left: string, right: string, width = receiptCols): string {
   const space = width - left.length - right.length;
   if (space <= 0) return `${left} ${right}`;
   return left + " ".repeat(space) + right;
@@ -257,8 +344,8 @@ function buildShiftOpenBytes(
     text(value);
     raw(0x0a); // LF
   };
-  const divider = () => line("-".repeat(RECEIPT_WIDTH));
-  const solidDivider = () => line("=".repeat(RECEIPT_WIDTH));
+  const divider = () => line("-".repeat(receiptCols));
+  const solidDivider = () => line("=".repeat(receiptCols));
 
   const dateStr = new Date(data.createdAt ?? Date.now()).toLocaleString(
     "id-ID",
@@ -290,6 +377,7 @@ function buildShiftOpenBytes(
   }
   if (data.storeAddress) for (const l of wrapBalanced(data.storeAddress)) line(l);
   if (data.storePhone) line(data.storePhone);
+  if (data.headerText) for (const l of paragraphLines(data.headerText)) line(l);
 
   raw(ESC, 0x61, 0x00); // rata kiri
   divider();
@@ -339,8 +427,8 @@ function buildShiftCloseBytes(
     text(value);
     raw(0x0a); // LF
   };
-  const divider = () => line("-".repeat(RECEIPT_WIDTH));
-  const solidDivider = () => line("=".repeat(RECEIPT_WIDTH));
+  const divider = () => line("-".repeat(receiptCols));
+  const solidDivider = () => line("=".repeat(receiptCols));
   const fmtDate = (iso?: string | null) =>
     new Date(iso ?? Date.now()).toLocaleString("id-ID", {
       day: "2-digit",
@@ -380,6 +468,7 @@ function buildShiftCloseBytes(
   }
   if (data.storeAddress) for (const l of wrapBalanced(data.storeAddress)) line(l);
   if (data.storePhone) line(data.storePhone);
+  if (data.headerText) for (const l of paragraphLines(data.headerText)) line(l);
 
   raw(ESC, 0x61, 0x00); // rata kiri
   divider();
@@ -437,10 +526,26 @@ export function buildReceiptBytes(
   data: ReceiptData,
   brand?: ReceiptBrand | null,
   qr?: ReceiptQr | null,
+  options: { nativeQrUrl?: string | null } = {},
 ): Uint8Array {
-  // Struk Buka Kasir punya layout sendiri — lihat buildShiftOpenBytes() di atas.
-  if (data.kind === "shift_open") return buildShiftOpenBytes(data, brand);
-  if (data.kind === "shift_close") return buildShiftCloseBytes(data, brand);
+  const previousCols = receiptCols;
+  receiptCols = receiptColumnsFor(data.paperWidth);
+  try {
+    // Struk Buka Kasir punya layout sendiri — lihat buildShiftOpenBytes() di atas.
+    if (data.kind === "shift_open") return buildShiftOpenBytes(data, brand);
+    if (data.kind === "shift_close") return buildShiftCloseBytes(data, brand);
+    return buildSaleBytes(data, brand, qr, options);
+  } finally {
+    receiptCols = previousCols;
+  }
+}
+
+function buildSaleBytes(
+  data: ReceiptData,
+  brand: ReceiptBrand | null | undefined,
+  qr: ReceiptQr | null | undefined,
+  options: { nativeQrUrl?: string | null },
+): Uint8Array {
 
   const encoder = new TextEncoder();
   const bytes: number[] = [];
@@ -450,7 +555,7 @@ export function buildReceiptBytes(
     text(value);
     raw(0x0a); // LF
   };
-  const divider = () => line("-".repeat(RECEIPT_WIDTH));
+  const divider = () => line("-".repeat(receiptCols));
 
   const dateStr = new Date(data.createdAt ?? Date.now()).toLocaleString(
     "id-ID",
@@ -472,12 +577,13 @@ export function buildReceiptBytes(
 
   raw(ESC, 0x61, 0x01); // tengah
   if (!brand) {
-    raw(ESC, 0x21, 0x30); // font besar untuk nama toko
-    line(data.storeName || "Langitan.co");
+    raw(ESC, 0x21, 0x30); // font besar untuk nama toko (huruf 2x lebar: separuh jumlah kolom)
+    for (const l of wrapText(data.storeName || "Langitan.co", Math.floor(receiptCols / 2))) line(l);
     raw(ESC, 0x21, 0x00); // font normal
   }
   if (data.storeAddress) for (const l of wrapBalanced(data.storeAddress)) line(l);
   if (data.storePhone) line(data.storePhone);
+  if (data.headerText) for (const l of paragraphLines(data.headerText)) line(l);
 
   raw(ESC, 0x61, 0x00); // rata kiri
   divider();
@@ -507,15 +613,19 @@ export function buildReceiptBytes(
   divider();
 
   raw(ESC, 0x61, 0x01); // tengah
-  for (const l of wrapBalanced(data.footerText || "Terima kasih atas kunjungan Anda")) line(l);
+  for (const l of paragraphLines(data.footerText || "Terima kasih atas kunjungan Anda")) line(l);
   line();
 
   // Barcode nomor struk memakai perintah native printer (GS k, CODE128), bukan SVG dari barcode.ts.
   try {
     const code128Payload = `{B${data.receiptNo}`; // "{B" = pilih subset B (Epson GS k spec)
     const codeBytes = Array.from(encoder.encode(code128Payload));
+    // CODE128: 11 modul per karakter + start, checksum (11 tiap) dan stop (13). Lebar modul 2 kalau
+    // muat di kertas, kalau tidak 1 (mis. nomor struk 20 karakter di kertas 58mm).
+    const barcodeModules = (data.receiptNo.length + 2) * 11 + 13;
+    const moduleWidth = barcodeModules * 2 <= receiptCols * 12 ? 2 : 1;
     raw(GS, 0x68, 64); // tinggi barcode 64 dot
-    raw(GS, 0x77, 2); // lebar modul barcode
+    raw(GS, 0x77, moduleWidth); // lebar modul barcode
     raw(GS, 0x48, 2); // teks HRI dicetak di bawah barcode
     raw(GS, 0x6b, 73, codeBytes.length, ...codeBytes); // GS k m n d1..dn (m=73 -> CODE128)
   } catch {
@@ -523,8 +633,16 @@ export function buildReceiptBytes(
     // jangan sampai gagal cetak seluruh struk gara-gara ini.
   }
 
-  // QR promosi di paling bawah, dengan teks ajakan. Hanya ada kalau QR berhasil dibuat.
-  if (qr) {
+  // QR promosi di paling bawah, dengan teks ajakan. QR bawaan printer jauh lebih ringan daripada bitmap.
+  const nativeQr = options.nativeQrUrl ? buildNativeQrBytes(options.nativeQrUrl) : null;
+  if (nativeQr) {
+    raw(ESC, 0x61, 0x01); // tengah
+    line();
+    const promoText = data.promoText || DEFAULT_PROMO_TEXT;
+    for (const promoLine of wrapBalanced(promoText)) line(promoLine);
+    bytes.push(...nativeQr);
+    line();
+  } else if (qr) {
     raw(ESC, 0x61, 0x01); // tengah
     line();
     const promoText = data.promoText || DEFAULT_PROMO_TEXT;
@@ -678,14 +796,15 @@ export async function reconnectBluetoothPrinter(
 }
 
 // Potongan kirim ke printer BLE. Printer murah sering punya MTU 20 byte, dan potongan yang lebih
-// besar dipotong diam-diam oleh stack Bluetooth. Ukuran potongan dan jeda bisa disetel lewat
-// localStorage (epos_ble_chunk, epos_ble_delay) karena MTU tiap perangkat berbeda.
+// besar dipotong diam-diam oleh stack Bluetooth. Ukuran potongan disetel per printer lewat
+// "Uji Kecepatan" di Pengaturan Printer. localStorage (epos_ble_chunk, epos_ble_delay) tetap
+// berlaku sebagai cadangan untuk perangkat yang belum dikalibrasi.
 // Naikkan chunk satu tingkat per tes (20 -> 60 -> 100 -> 182). Kalau kertas berhenti atau muncul
 // karakter acak, kembalikan ke tingkat sebelumnya. Reset: localStorage.removeItem("epos_ble_chunk").
 const BLE_DEFAULT_CHUNK_SIZE = 20;
 const BLE_DEFAULT_CHUNK_DELAY_MS = 5;
 
-function readBleTuning(): { chunkSize: number; delayMs: number } {
+function readBleTuning(override?: { chunkSize?: number }): { chunkSize: number; delayMs: number } {
   let chunkSize = BLE_DEFAULT_CHUNK_SIZE;
   let delayMs = BLE_DEFAULT_CHUNK_DELAY_MS;
   try {
@@ -699,6 +818,11 @@ function readBleTuning(): { chunkSize: number; delayMs: number } {
   } catch {
     // localStorage tidak tersedia -> pakai default aman.
   }
+  // Ukuran dari Pengaturan Printer (per printer) menang atas localStorage.
+  const fromProfile = override?.chunkSize;
+  if (fromProfile && Number.isFinite(fromProfile) && fromProfile >= 20 && fromProfile <= 512) {
+    chunkSize = Math.floor(fromProfile);
+  }
   return { chunkSize, delayMs };
 }
 
@@ -706,12 +830,32 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Chrome menolak tulis baru saat tulis sebelumnya belum selesai ("GATT operation already in progress").
+// Error ini sementara, jadi potongan yang sama dicoba lagi. Error lain (printer terputus) diteruskan.
+const BLE_BUSY_RETRIES = 4;
+
+function isTransientBleError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /in progress|busy/i.test(message);
+}
+
+/** Error tulis yang membawa jumlah byte yang sudah terkirim sebelum gagal. */
+export class PrinterWriteError extends Error {
+  readonly bytesSent: number;
+  constructor(cause: unknown, bytesSent: number) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "PrinterWriteError";
+    this.bytesSent = bytesSent;
+  }
+}
+
 /** Kirim byte ke printer BLE: potongan kecil + jeda, supaya buffer printer tidak meluap. */
 export async function writeToBluetoothPrinter(
   characteristic: MinimalBluetoothRemoteGATTCharacteristic,
   bytes: Uint8Array,
+  tuning?: { chunkSize?: number },
 ): Promise<void> {
-  const { chunkSize, delayMs } = readBleTuning();
+  const { chunkSize, delayMs } = readBleTuning(tuning);
 
   // Kalau characteristic hanya mendukung tulis DENGAN respons, pakai itu —
   // tiap tulis ditunggu konfirmasinya, jadi aliran data terkontrol sendiri.
@@ -722,12 +866,20 @@ export async function writeToBluetoothPrinter(
 
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
     const chunk = bytes.slice(offset, offset + chunkSize);
-    if (useWithResponse) {
-      await characteristic.writeValue!(chunk);
-    } else {
-      await characteristic.writeValueWithoutResponse(chunk);
-      if (delayMs > 0) await sleep(delayMs);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (useWithResponse) await characteristic.writeValue!(chunk);
+        else await characteristic.writeValueWithoutResponse(chunk);
+        break;
+      } catch (err) {
+        if (attempt < BLE_BUSY_RETRIES && isTransientBleError(err)) {
+          await sleep(20 * (attempt + 1));
+          continue;
+        }
+        throw new PrinterWriteError(err, offset);
+      }
     }
+    if (!useWithResponse && delayMs > 0) await sleep(delayMs);
   }
 }
 
@@ -776,18 +928,40 @@ export async function writeToUsbPrinter(
     await device.selectConfiguration(1);
   }
 
-  const iface = device.configuration?.interfaces[0];
-  const outEndpoint = iface?.alternates[0]?.endpoints.find(
-    (endpoint) => endpoint.direction === "out",
-  );
-  if (!iface || !outEndpoint) {
+  // Printer gabungan (mis. dengan pembaca kartu) punya beberapa interface. Pilih interface kelas
+  // printer (7) yang punya endpoint OUT; kalau tidak ada, interface pertama yang punya endpoint OUT.
+  const interfaces = device.configuration?.interfaces ?? [];
+  const withOut = interfaces
+    .map((iface) => ({
+      iface,
+      alt: iface.alternates[0],
+      out: iface.alternates[0]?.endpoints.find((endpoint) => endpoint.direction === "out"),
+    }))
+    .filter((x) => x.out);
+  const picked = withOut.find((x) => x.alt?.interfaceClass === 7) ?? withOut[0];
+  if (!picked || !picked.out) {
     throw new Error("Endpoint OUT printer USB ini tidak ditemukan — kemungkinan bukan printer ESC/POS yang didukung.");
   }
+  const { iface, out: outEndpoint } = picked;
 
   await device.claimInterface(iface.interfaceNumber);
   try {
-    await device.transferOut(outEndpoint.endpointNumber, new Uint8Array(bytes));
+    const payload = new Uint8Array(bytes);
+    let result = await device.transferOut(outEndpoint.endpointNumber, payload);
+    // Endpoint macet (stall), biasanya setelah kertas habis atau printer sempat sibuk:
+    // bersihkan lalu kirim ulang sekali.
+    if (result.status === "stall" && device.clearHalt) {
+      await device.clearHalt("out", outEndpoint.endpointNumber);
+      result = await device.transferOut(outEndpoint.endpointNumber, payload);
+    }
+    if (result.status !== "ok") {
+      throw new Error(`Printer USB menolak data (${result.status}). Cek kertas dan tutup printer.`);
+    }
   } finally {
-    await device.releaseInterface(iface.interfaceNumber);
+    try {
+      await device.releaseInterface(iface.interfaceNumber);
+    } catch {
+      // Kabel dicabut saat mencetak: interface sudah hilang, tidak ada yang perlu dilepas.
+    }
   }
 }

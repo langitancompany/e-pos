@@ -105,7 +105,6 @@ export default function ProdukAddMenu({
         ref={triggerRef}
         type="button"
         size="lg"
-        className="min-h-11"
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="menu"
         aria-expanded={open}

@@ -198,7 +198,7 @@ function VoidCashMovementModal({
           onClick={onClose}
           disabled={isSubmitting}
           variant="secondary"
-          size="lg"
+          size="md"
           className="flex-1"
         >
           Kembali

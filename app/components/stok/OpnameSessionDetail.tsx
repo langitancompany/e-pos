@@ -21,6 +21,7 @@ import {
   Inbox,
   Loader2,
   Printer,
+  RefreshCw,
   ScanBarcode,
   Search,
   X,
@@ -85,10 +86,20 @@ export default function OpnameSessionDetail({
   onStockChanged,
   onSessionChanged,
 }: OpnameSessionDetailProps) {
-  const { session, items, isLoading, error, saveCount, finalize, cancel } =
-    useOpnameSession(sessionId);
+  const {
+    session,
+    items,
+    isLoading,
+    error,
+    saveCount,
+    finalize,
+    cancel,
+    refreshSnapshot,
+  } = useOpnameSession(sessionId);
 
   const [search, setSearch] = useState("");
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
   const [rowFilter, setRowFilter] = useState<RowFilter>("semua");
   const [page, setPage] = useState(0);
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
@@ -160,6 +171,26 @@ export default function OpnameSessionDetail({
         next.delete(productId);
         return next;
       });
+    }
+  };
+
+  const handleRefreshSnapshot = async () => {
+    setSaveError(null);
+    setRefreshNotice(null);
+    setIsRefreshing(true);
+    try {
+      const updated = await refreshSnapshot();
+      setRefreshNotice(
+        updated > 0
+          ? `${updated} produk yang belum dihitung sudah diperbarui ke stok terkini.`
+          : "Stok sistem sudah sesuai. Tidak ada yang perlu diperbarui.",
+      );
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Gagal memperbarui stok sistem.",
+      );
+    } finally {
+      setIsRefreshing(false);
     }
   };
 
@@ -308,6 +339,17 @@ export default function OpnameSessionDetail({
 
           <div className="flex flex-col gap-2 md:items-end">
             <div className="flex flex-wrap gap-2">
+              {canCount && (
+                <Button
+                  type="button"
+                  onClick={() => void handleRefreshSnapshot()}
+                  disabled={isRefreshing}
+                  variant="secondary"
+                >
+                  <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+                  Perbarui Stok Sistem
+                </Button>
+              )}
               {isDraft && (
                 <Button
                   type="button"
@@ -638,10 +680,15 @@ export default function OpnameSessionDetail({
 
       {isDraft && (
         <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
-          Stok sistem diperbarui otomatis tiap kali hitungan produk disimpan,
-          jadi penjualan yang terjadi selama opname tidak dianggap selisih.
+          Stok sistem dicatat saat sesi dimulai atau saat Perbarui Stok Sistem ditekan.
+          Hitungan ditolak kalau stok produk sudah berubah sejak itu: hapus hitungan
+          lama bila ada, tekan Perbarui Stok Sistem, lalu hitung ulang. Penjualan
+          setelah hitungan disimpan tetap diperhitungkan saat sesi diselesaikan.
           Kosongkan kolom Hitung Fisik untuk membatalkan hitungan satu produk.
         </p>
+      )}
+      {refreshNotice && (
+        <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-300">{refreshNotice}</p>
       )}
 
       {showFinalize && (

@@ -197,7 +197,7 @@ export default function AdjustStockModal({
           <Button
             type="button"
             onClick={onClose}
-            size="lg"
+            size="md"
             fullWidth
             className="mt-5"
           >
@@ -366,7 +366,7 @@ export default function AdjustStockModal({
             type="button"
             onClick={handleSubmit}
             disabled={!canSubmit}
-            size="lg"
+            size="md"
             fullWidth
             className="mt-5"
           >

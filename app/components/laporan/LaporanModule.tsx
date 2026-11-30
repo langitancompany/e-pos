@@ -177,7 +177,7 @@ function WriteOffReceivableModal({
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             Piutang {receivable.receipt_no} sudah dihapus buku dan dicatat sebagai kerugian.
           </div>
-          <Button type="button" onClick={onClose} size="lg" fullWidth>
+          <Button type="button" onClick={onClose} size="md" fullWidth>
             Selesai
           </Button>
         </div>
@@ -215,10 +215,10 @@ function WriteOffReceivableModal({
           />
           {error && <p className="mb-3 text-xs text-lco-coral">{error}</p>}
           <div className="flex gap-3">
-            <Button type="button" onClick={onClose} disabled={isSubmitting} variant="secondary" size="sm" className="flex-1">
+            <Button type="button" onClick={onClose} disabled={isSubmitting} variant="secondary" size="md" className="flex-1">
               Batal
             </Button>
-            <Button type="button" onClick={handleSubmit} disabled={isSubmitting} size="sm" className="flex-1">
+            <Button type="button" onClick={handleSubmit} disabled={isSubmitting} size="md" className="flex-1">
               {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Hapus Buku
             </Button>
@@ -281,7 +281,7 @@ function SettleReceivableModal({
           <Button
             type="button"
             onClick={onClose}
-            size="lg"
+            size="md"
             fullWidth
           >
             Selesai
@@ -820,6 +820,15 @@ export default function LaporanModule() {
         daily: dailySales,
         shifts,
         receivables,
+        profitLoss:
+          profitLoss.data && activeTab === "laba"
+            ? {
+                rangeLabel: formatRangeLabel(labaRange.dateRange),
+                pnl: profitLoss.data.pnl,
+                expenses: profitLoss.data.expenses,
+                products: profitLoss.data.products,
+              }
+            : undefined,
       });
     } catch (err) {
       // Pembuatan file jarang gagal (murni proses client), tapi tetap
@@ -950,7 +959,7 @@ export default function LaporanModule() {
             onClick={() => setIsExportMenuOpen((open) => !open)}
             disabled={isExporting}
             variant="secondary"
-            size="sm"
+            size="lg"
           >
             {isExporting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -67,7 +67,6 @@ import VoidPanel from "./VoidPanel";
 import DetailFooterActions from "./DetailFooterActions";
 import type { PanelMode } from "./transactionDetailUtils";
 
-
 interface TransactionDetailModalProps {
   transactionId: string | null;
   onClose: () => void;
@@ -112,9 +111,9 @@ export default function TransactionDetailModal({
   const [returnQtyById, setReturnQtyById] = useState<Record<string, number>>(
     {},
   );
-  const [returnDamagedById, setReturnDamagedById] = useState<Record<string, number>>(
-    {},
-  );
+  const [returnDamagedById, setReturnDamagedById] = useState<
+    Record<string, number>
+  >({});
   const [returnReason, setReturnReason] = useState("");
   // Tukar barang (migration 065): modal terbuka dari panel retur.
   const [isExchangeOpen, setIsExchangeOpen] = useState(false);
@@ -191,6 +190,7 @@ export default function TransactionDetailModal({
       storePhone: posSettings.telepon,
       footerText: posSettings.footerStruk,
       headerText: outlet.headerStruk || undefined,
+      paperWidth: posSettings.paperThermal,
       ...getReceiptPromo(posSettings),
       receiptNo: txDetail.receipt_no,
       createdAt: txDetail.created_at,
@@ -484,11 +484,7 @@ export default function TransactionDetailModal({
   }
 
   return (
-    <Modal
-      size="xl"
-      padding="none"
-      layout="flex"
-    >
+    <Modal size="xl" padding="none" layout="flex">
       {toastElement}
       <div className="flex items-center justify-between p-5 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
         <div>
@@ -508,11 +504,7 @@ export default function TransactionDetailModal({
             )}
           </div>
         </div>
-        <IconButton
-          onClick={onClose}
-          aria-label="Tutup"
-          variant="soft"
-        >
+        <IconButton onClick={onClose} aria-label="Tutup" variant="soft">
           <X className="w-4 h-4" />
         </IconButton>
       </div>
@@ -629,7 +621,9 @@ export default function TransactionDetailModal({
       {detail && mode === "detail" && (
         <DetailFooterActions
           isPrintDropdownOpen={isPrintDropdownOpen}
-          onTogglePrintDropdown={() => setIsPrintDropdownOpen(!isPrintDropdownOpen)}
+          onTogglePrintDropdown={() =>
+            setIsPrintDropdownOpen(!isPrintDropdownOpen)
+          }
           onReprint={handleReprint}
           isSharingWa={isSharingWa}
           onShareWhatsApp={handleShareWhatsApp}

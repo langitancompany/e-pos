@@ -110,7 +110,7 @@ export default function DigitalPaymentPanel({
             onClick={onCancel}
             disabled={cancellingDigital}
             variant="outline-danger"
-            size="sm"
+            size="md"
             fullWidth
             className="mt-2"
           >

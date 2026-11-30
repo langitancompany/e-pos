@@ -439,18 +439,18 @@ export default function OutletModule() {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {view === "umum" ? (
-            <Button type="button" variant="secondary" size="sm" onClick={() => setView("daftar")}>
+            <Button type="button" variant="secondary" size="lg" onClick={() => setView("daftar")}>
               <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke daftar
             </Button>
           ) : (
             <>
-              <Button type="button" variant="secondary" size="sm" onClick={() => setView("umum")}>
+              <Button type="button" variant="secondary" size="lg" onClick={() => setView("umum")}>
                 <Settings2 className="h-3.5 w-3.5" /> Pengaturan Umum
               </Button>
               {canCreate && (
                 <Button
                   type="button"
-                  size="sm"
+                  size="lg"
                   onClick={() => setEditing({ branch: null, tab: "profil" })}
                 >
                   <Plus className="h-3.5 w-3.5" /> Tambah Outlet
@@ -598,10 +598,10 @@ export default function OutletModule() {
             Nonaktifkan outlet.
           </p>
           <div className="flex justify-end gap-2">
-            <Button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting} variant="secondary" size="sm">
+            <Button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting} variant="secondary" size="md">
               Batal
             </Button>
-            <Button type="button" onClick={handleDelete} disabled={deleting} variant="danger" size="sm">
+            <Button type="button" onClick={handleDelete} disabled={deleting} variant="danger" size="md">
               {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Hapus Permanen
             </Button>

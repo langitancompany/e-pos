@@ -143,7 +143,7 @@ export default function ExchangeModal({
               <p>Penjualan baru {result.sale.receipt_no} tercatat.</p>
             </div>
           </div>
-          <Button type="button" onClick={onDone} size="lg" fullWidth>
+          <Button type="button" onClick={onDone} size="md" fullWidth>
             Selesai
           </Button>
         </div>
@@ -169,7 +169,7 @@ export default function ExchangeModal({
             </Select>
             <Button
               type="button"
-              size="sm"
+              size="lg"
               onClick={addLine}
               disabled={!pickId}
             >
@@ -272,7 +272,7 @@ export default function ExchangeModal({
               onClick={onClose}
               disabled={busy}
               variant="secondary"
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Batal
@@ -281,7 +281,7 @@ export default function ExchangeModal({
               type="button"
               onClick={submit}
               disabled={busy}
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Proses Tukar Barang

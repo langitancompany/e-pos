@@ -56,7 +56,7 @@ Dokumen ini memetakan fitur-fitur di Kula POS (acuan konsep) ke padanannya di E-
 | D1 | Produk, kategori, impor dan ekspor | Impor Excel dengan validasi, barcode otomatis | Sama | Ekspor produk belum dipastikan |
 | D2 | Varian atau modifier | Tidak ada | Belum | Perlu jika ada topping atau varian (P10) |
 | D3 | Batch dan kedaluwarsa (`dispose-expired`) | Batch per penerimaan (`stock_batches`), FEFO saat jual, pembuangan otomatis (`dispose_expired_batches`) | Sama | Migration 064. Berlaku hanya untuk produk yang dicentang "Pakai tanggal kedaluwarsa" |
-| D4 | Opname stok | Sesi opname (migration 041) | Sama | |
+| D4 | Opname stok | Sesi opname (migration 041), guard snapshot dan Perbarui Stok Sistem (migration 066) | Sama | Satu sesi draft per outlet tidak dipaksa: overlap produk di start_stock_opname sudah mencegah hitung ganda |
 | D5 | Transfer stok antar outlet | `transfer_stock` | Sama | |
 | D6 | Penerimaan stok | `receive_stock` (ada kolom nama supplier sebagai teks) | Sama | |
 | D7 | Penyesuaian stok | `adjust_stock` | Sama | |

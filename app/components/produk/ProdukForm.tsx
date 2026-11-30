@@ -541,7 +541,7 @@ export default function ProdukForm({
             onClick={onClose}
             disabled={saving}
             variant="secondary"
-            size="lg"
+            size="md"
           >
             Batal
           </Button>

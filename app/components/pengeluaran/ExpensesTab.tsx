@@ -348,7 +348,7 @@ export default function ExpensesTab({
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
+                  size="md"
                   className="mt-3"
                   onClick={resetFilters}
                 >

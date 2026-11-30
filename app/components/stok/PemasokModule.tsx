@@ -82,7 +82,7 @@ function DoneBox({ text, onClose }: { text: string; onClose: () => void }) {
         <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         {text}
       </div>
-      <Button type="button" onClick={onClose} size="lg" fullWidth>
+      <Button type="button" onClick={onClose} size="md" fullWidth>
         Selesai
       </Button>
     </div>
@@ -182,7 +182,7 @@ function SupplierSection({
         <p className="text-xs text-zinc-500">
           Data pemasok dipakai di tagihan dan pesanan pembelian.
         </p>
-        <Button type="button" size="sm" onClick={() => setEditing("new")}>
+        <Button type="button" size="lg" onClick={() => setEditing("new")}>
           <Plus className="h-3.5 w-3.5" />
           Tambah Pemasok
         </Button>
@@ -310,7 +310,7 @@ function SupplierFormModal({
             onClick={onClose}
             disabled={busy}
             variant="secondary"
-            size="sm"
+            size="md"
             className="flex-1"
           >
             Batal
@@ -319,7 +319,7 @@ function SupplierFormModal({
             type="button"
             onClick={submit}
             disabled={busy}
-            size="sm"
+            size="md"
             className="flex-1"
           >
             Simpan
@@ -385,7 +385,7 @@ function BillSection({
         </p>
         <Button
           type="button"
-          size="sm"
+          size="lg"
           onClick={() => setCreating(true)}
           disabled={suppliers.length === 0}
         >
@@ -600,7 +600,7 @@ function BillFormModal({
             onClick={onClose}
             disabled={busy}
             variant="secondary"
-            size="sm"
+            size="md"
             className="flex-1"
           >
             Batal
@@ -609,7 +609,7 @@ function BillFormModal({
             type="button"
             onClick={submit}
             disabled={busy}
-            size="sm"
+            size="md"
             className="flex-1"
           >
             Simpan
@@ -712,7 +712,7 @@ function PayBillModal({
               onClick={onClose}
               disabled={busy}
               variant="secondary"
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Batal
@@ -721,7 +721,7 @@ function PayBillModal({
               type="button"
               onClick={submit}
               disabled={busy}
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Bayar
@@ -763,7 +763,7 @@ function PurchaseOrderSection({
         </p>
         <Button
           type="button"
-          size="sm"
+          size="lg"
           onClick={() => setCreating(true)}
           disabled={suppliers.length === 0}
         >
@@ -1024,7 +1024,7 @@ function PurchaseOrderFormModal({
             </Select>
             <Button
               type="button"
-              size="sm"
+              size="lg"
               onClick={addLine}
               disabled={!pickId}
             >
@@ -1118,7 +1118,7 @@ function PurchaseOrderFormModal({
               onClick={onClose}
               disabled={busy}
               variant="secondary"
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Batal
@@ -1127,7 +1127,7 @@ function PurchaseOrderFormModal({
               type="button"
               onClick={submit}
               disabled={busy}
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Simpan Pesanan
@@ -1361,7 +1361,7 @@ function ReceivePurchaseOrderModal({
               onClick={onClose}
               disabled={busy}
               variant="secondary"
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Batal
@@ -1370,7 +1370,7 @@ function ReceivePurchaseOrderModal({
               type="button"
               onClick={submit}
               disabled={busy}
-              size="sm"
+              size="md"
               className="flex-1"
             >
               Terima Barang
@@ -1424,7 +1424,7 @@ function CancelPurchaseOrderModal({
             onClick={onClose}
             disabled={busy}
             variant="secondary"
-            size="sm"
+            size="md"
             className="flex-1"
           >
             Batal
@@ -1433,7 +1433,7 @@ function CancelPurchaseOrderModal({
             type="button"
             onClick={submit}
             disabled={busy}
-            size="sm"
+            size="md"
             className="flex-1"
           >
             Batalkan Pesanan

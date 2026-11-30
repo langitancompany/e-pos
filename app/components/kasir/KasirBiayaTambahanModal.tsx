@@ -105,7 +105,7 @@ export default function KasirBiayaTambahanModal({
       <Button
         type="button"
         onClick={onClose}
-        size="lg"
+        size="md"
         fullWidth
         className="mt-5"
       >

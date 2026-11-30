@@ -226,7 +226,8 @@ export function useProfitLoss(
         if (isCancelled) return;
 
         const grossSales = sales.reduce((sum, s) => sum + s.total, 0);
-        const refundTotal = -returns.reduce((sum, r) => sum + r.total, 0);
+        // `0 - x` bukan `-x`: kalau x = 0, `-x` menghasilkan -0 dan tampil "-Rp 0".
+        const refundTotal = 0 - returns.reduce((sum, r) => sum + r.total, 0);
 
         const costLines: ProfitLossCostLine[] = items.map((item) => ({
           qty: item.qty,

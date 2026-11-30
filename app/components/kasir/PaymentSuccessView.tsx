@@ -116,7 +116,7 @@ export default function PaymentSuccessView({
             </div>
           )}
 
-          <Button type="button" onClick={onFinish} size="lg" fullWidth>
+          <Button type="button" onClick={onFinish} size="md" fullWidth>
             Selesai <ArrowRight className="w-4 h-4" />
           </Button>
         </div>

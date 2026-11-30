@@ -11,7 +11,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  BLE_CHUNK_OPTIONS,
   buildReceiptBytes,
+  buildSpeedTestBytes,
   buildTestPrintBytes,
   disconnectBluetoothPrinter,
   getAuthorizedUsbDevices,
@@ -23,17 +25,20 @@ import {
   requestUsbPrinter,
   writeToBluetoothPrinter,
   writeToUsbPrinter,
+  PrinterWriteError,
   type MinimalBluetoothDevice,
   type MinimalBluetoothRemoteGATTCharacteristic,
   type MinimalUsbDevice,
+  type UsbConnectionEvent,
 } from "@/lib/pos/printerConnection";
+import { compactRasterCached } from "@/lib/pos/escposRaster";
 import {
   printBrowserTestPage,
   printThermalReceipt,
   type ReceiptData,
 } from "@/lib/pos/printLogic";
 import { loadReceiptBrand } from "@/lib/pos/receiptBrand";
-import { loadReceiptQr } from "@/lib/pos/receiptQr";
+import { loadReceiptQr, normalizePromoUrl } from "@/lib/pos/receiptQr";
 
 export type PrinterConnectionType = "bluetooth" | "usb" | "browser";
 export type PrinterStatus = "connected" | "disconnected" | "unknown";
@@ -48,7 +53,17 @@ export interface PrinterProfile {
   bluetoothId?: string;
   usbVendorId?: number;
   usbProductId?: number;
+  /** Ukuran potongan kirim Bluetooth hasil "Uji Kecepatan". Kosong = bawaan (20, paling aman). */
+  bleChunkSize?: number;
+  /** Cetak QR promosi dengan perintah QR printer sendiri (jauh lebih sedikit data). */
+  nativeQr?: boolean;
 }
+
+export type PrintOptionsPatch = Pick<PrinterProfile, "bleChunkSize" | "nativeQr">;
+
+export type SpeedTestResult =
+  | { ok: true; tested: number[]; rejectedAt: number | null }
+  | { ok: false; error: string };
 
 export type PrinterActionResult = { ok: true } | { ok: false; error: string };
 
@@ -153,13 +168,32 @@ function emitStatus(id: string, status: PrinterStatus) {
 const disconnectHandlerKeys = new Set<string>(); // "profileId:deviceId"
 const inflightBluetooth = new Map<string, Promise<BluetoothEntry>>();
 const reconnectAttempts = new Map<string, number>();
+const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const lastAutoConnectAt = new Map<string, number>();
 const suppressReconnect = new Set<string>(); // profil yang sengaja diputus/dihapus
 
-const MAX_AUTO_RECONNECT_ATTEMPTS = 3;
+// Sambung ulang tidak pernah menyerah selama tab terbuka: jedanya 2, 4, 8, 16, lalu tetap 30 detik.
+const RECONNECT_BASE_DELAY_MS = 2000;
+const RECONNECT_MAX_DELAY_MS = 30000;
 const BACKGROUND_RECONNECT_WAIT_MS = 10000; // lama menunggu iklan printer (tanpa kasir menunggu)
 const FOREGROUND_RECONNECT_WAIT_MS = 5000; // saat kasir sedang menekan cetak
 const AUTO_CONNECT_COOLDOWN_MS = 15000; // jangan mencoba lagi terlalu rapat saat tab bolak-balik
+const WATCHDOG_INTERVAL_MS = 15000; // pemeriksaan berkala supaya printer sudah siap sebelum kasir mencetak
+
+// Satu antrean per printer. Dua struk yang dicetak bersamaan tidak boleh saling menyela di tengah
+// pengiriman byte, karena hasilnya struk campur aduk.
+const printQueues = new Map<string, Promise<unknown>>();
+
+function runExclusive<T>(profileId: string, job: () => Promise<T>): Promise<T> {
+  const previous = printQueues.get(profileId) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(job);
+  const tail = next.catch(() => undefined);
+  printQueues.set(profileId, tail);
+  void tail.then(() => {
+    if (printQueues.get(profileId) === tail) printQueues.delete(profileId);
+  });
+  return next;
+}
 
 /** Cari objek device Bluetooth untuk sebuah profil: yang sedang tersambung, baru dipindai, atau yang pernah diizinkan. */
 async function resolveBluetoothDeviceFor(
@@ -184,19 +218,30 @@ async function resolveBluetoothDeviceFor(
 }
 
 function scheduleBluetoothReconnect(profileId: string, device: MinimalBluetoothDevice) {
+  if (reconnectTimers.has(profileId)) return; // sudah ada jadwal, jangan menumpuk
   const attempt = reconnectAttempts.get(profileId) ?? 0;
-  if (attempt >= MAX_AUTO_RECONNECT_ATTEMPTS) return;
   reconnectAttempts.set(profileId, attempt + 1);
+  const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
 
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    reconnectTimers.delete(profileId);
     if (suppressReconnect.has(profileId)) return;
     // Profil sudah dihapus dari daftar -> berhenti.
     if (!loadFromStorage().some((p) => p.id === profileId)) return;
+    // Tab tersembunyi: berhenti dulu. Pemantau dan event visibilitychange melanjutkan saat tab dibuka.
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     openBluetoothEntry(profileId, device, BACKGROUND_RECONNECT_WAIT_MS).catch(() =>
       scheduleBluetoothReconnect(profileId, device),
     );
-  }, 2000 * (attempt + 1));
+  }, delay);
+  reconnectTimers.set(profileId, timer);
+}
+
+function cancelBluetoothReconnect(profileId: string) {
+  const timer = reconnectTimers.get(profileId);
+  if (timer) clearTimeout(timer);
+  reconnectTimers.delete(profileId);
+  reconnectAttempts.delete(profileId);
 }
 
 function attachBluetoothDisconnectHandler(profileId: string, device: MinimalBluetoothDevice) {
@@ -204,7 +249,11 @@ function attachBluetoothDisconnectHandler(profileId: string, device: MinimalBlue
   if (disconnectHandlerKeys.has(key)) return;
   disconnectHandlerKeys.add(key);
   device.addEventListener("gattserverdisconnected", () => {
+    // Event bisa datang terlambat, setelah koneksi baru sudah terbentuk.
+    if (device.gatt?.connected) return;
     emitStatus(profileId, "disconnected");
+    // Putus sungguhan: izinkan sambung otomatis berikutnya tanpa menunggu jeda antar-percobaan.
+    lastAutoConnectAt.delete(profileId);
     if (!suppressReconnect.has(profileId)) scheduleBluetoothReconnect(profileId, device);
   });
 }
@@ -217,6 +266,7 @@ function openBluetoothEntry(
 ): Promise<BluetoothEntry> {
   const existing = sharedDeviceRegistry.get(profileId);
   if (existing?.type === "bluetooth" && existing.device === device && device.gatt?.connected) {
+    cancelBluetoothReconnect(profileId);
     return Promise.resolve(existing);
   }
   const pending = inflightBluetooth.get(profileId);
@@ -227,7 +277,7 @@ function openBluetoothEntry(
     const entry: BluetoothEntry = { type: "bluetooth", device, characteristic };
     sharedDeviceRegistry.set(profileId, entry);
     attachBluetoothDisconnectHandler(profileId, device);
-    reconnectAttempts.set(profileId, 0);
+    cancelBluetoothReconnect(profileId);
     emitStatus(profileId, "connected");
     return entry;
   })().finally(() => {
@@ -257,6 +307,130 @@ async function autoConnectBluetooth(profile: PrinterProfile): Promise<void> {
   }
 }
 
+// Perintah feed + potong untuk membuang sisa struk yang terpotong sebelum struk dikirim ulang.
+const CUT_PARTIAL_BYTES = Uint8Array.of(0x1b, 0x4a, 0x60, 0x1d, 0x56, 0x42, 0x00);
+
+function withLeadingCut(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(CUT_PARTIAL_BYTES.length + bytes.length);
+  out.set(CUT_PARTIAL_BYTES, 0);
+  out.set(bytes, CUT_PARTIAL_BYTES.length);
+  return out;
+}
+
+/**
+ * Kirim byte ke printer Bluetooth. Kalau koneksi ternyata basi (status tersambung tapi tulis gagal),
+ * koneksi diputus, disambung ulang, lalu struk dikirim ulang utuh satu kali. Kalau sebagian struk
+ * sempat tercetak, sisa itu dipotong dulu supaya struk baru tidak menempel di bawahnya.
+ */
+async function sendToBluetooth(profile: PrinterProfile, bytes: Uint8Array): Promise<void> {
+  suppressReconnect.delete(profile.id);
+  const device = await resolveBluetoothDeviceFor(profile);
+  const entry = await openBluetoothEntry(profile.id, device, FOREGROUND_RECONNECT_WAIT_MS);
+  const tuning = { chunkSize: profile.bleChunkSize };
+  try {
+    await writeToBluetoothPrinter(entry.characteristic, bytes, tuning);
+    return;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("Service printer tidak dikenali")) throw err;
+    const partial = err instanceof PrinterWriteError && err.bytesSent > 0;
+
+    sharedDeviceRegistry.delete(profile.id);
+    if (device.gatt?.connected) disconnectBluetoothPrinter(device);
+    const fresh = await openBluetoothEntry(profile.id, device, FOREGROUND_RECONNECT_WAIT_MS);
+    await writeToBluetoothPrinter(
+      fresh.characteristic,
+      partial ? withLeadingCut(bytes) : bytes,
+      tuning,
+    );
+  }
+}
+
+function usbMatches(profile: PrinterProfile, device: MinimalUsbDevice): boolean {
+  return device.vendorId === profile.usbVendorId && device.productId === profile.usbProductId;
+}
+
+async function findUsbDeviceFor(profile: PrinterProfile): Promise<MinimalUsbDevice> {
+  const authorized = await getAuthorizedUsbDevices();
+  const found = authorized.find((d) => usbMatches(profile, d));
+  if (!found) {
+    throw new Error(
+      "Printer tidak ditemukan — pastikan kabel USB tercolok dan sudah pernah diizinkan lewat 'Cari Printer'.",
+    );
+  }
+  return found;
+}
+
+/**
+ * Kirim byte ke printer USB. Setelah kabel dicabut-colok, objek device lama tidak berlaku lagi,
+ * jadi kalau kiriman gagal, device dicari ulang dan dikirim sekali lagi.
+ */
+async function sendToUsb(profile: PrinterProfile, bytes: Uint8Array): Promise<void> {
+  const cached = sharedDeviceRegistry.get(profile.id);
+  const device = cached?.type === "usb" ? cached.device : await findUsbDeviceFor(profile);
+  sharedDeviceRegistry.set(profile.id, { type: "usb", device });
+  try {
+    await writeToUsbPrinter(device, bytes);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("Endpoint OUT")) throw err;
+    sharedDeviceRegistry.delete(profile.id);
+    const fresh = await findUsbDeviceFor(profile);
+    if (fresh !== device && device.opened) {
+      try {
+        await device.close();
+      } catch {
+        // Device lama sudah tidak ada.
+      }
+    }
+    sharedDeviceRegistry.set(profile.id, { type: "usb", device: fresh });
+    await writeToUsbPrinter(fresh, bytes);
+  }
+}
+
+// Pemantau koneksi tingkat modul, dipasang sekali walau hook dipakai di banyak komponen.
+let watchdogStarted = false;
+
+function startPrinterWatchdog() {
+  if (watchdogStarted || typeof window === "undefined") return;
+  watchdogStarted = true;
+
+  // Bluetooth: tiap 15 detik, sambungkan lagi printer yang terputus, supaya saat kasir menekan
+  // cetak koneksinya sudah siap dan tidak perlu menunggu.
+  if (isWebBluetoothSupported()) {
+    setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      for (const profile of loadFromStorage()) {
+        if (profile.connectionType !== "bluetooth") continue;
+        if (suppressReconnect.has(profile.id)) continue;
+        if (inflightBluetooth.has(profile.id) || reconnectTimers.has(profile.id)) continue;
+        const entry = sharedDeviceRegistry.get(profile.id);
+        if (entry?.type === "bluetooth" && entry.device.gatt?.connected) continue;
+        void autoConnectBluetooth(profile);
+      }
+    }, WATCHDOG_INTERVAL_MS);
+  }
+
+  // USB: status mengikuti colok/cabut kabel secara langsung.
+  const usb = isWebUsbSupported()
+    ? (navigator as Navigator & { usb?: { addEventListener?: (t: string, l: (e: UsbConnectionEvent) => void) => void } }).usb
+    : undefined;
+  usb?.addEventListener?.("disconnect", (event) => {
+    for (const profile of loadFromStorage()) {
+      if (profile.connectionType !== "usb" || !usbMatches(profile, event.device)) continue;
+      sharedDeviceRegistry.delete(profile.id);
+      emitStatus(profile.id, "disconnected");
+    }
+  });
+  usb?.addEventListener?.("connect", (event) => {
+    for (const profile of loadFromStorage()) {
+      if (profile.connectionType !== "usb" || !usbMatches(profile, event.device)) continue;
+      sharedDeviceRegistry.set(profile.id, { type: "usb", device: event.device });
+      emitStatus(profile.id, "connected");
+    }
+  });
+}
+
 interface UsePrinterProfilesResult {
   profiles: PrinterProfile[];
   statuses: Record<string, PrinterStatus>;
@@ -276,6 +450,10 @@ interface UsePrinterProfilesResult {
   ) => Promise<PrinterActionResult>;
   setDefaultPrinter: (id: string) => void;
   renamePrinter: (id: string, name: string) => void;
+  /** Simpan ukuran kirim Bluetooth dan pilihan QR bawaan printer untuk satu printer. */
+  updatePrintOptions: (id: string, patch: PrintOptionsPatch) => void;
+  /** Cetak halaman uji: satu blok per ukuran kirim, dari kecil ke besar. Hanya Bluetooth. */
+  runSpeedTest: (id: string) => Promise<SpeedTestResult>;
   removePrinter: (id: string) => PrinterActionResult;
 }
 
@@ -323,7 +501,9 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
 
   // Sambungkan semua printer Bluetooth tersimpan tanpa dialog. Diulang tiap tab dibuka.
   useEffect(() => {
-    if (!isLoaded || !isWebBluetoothSupported()) return;
+    if (!isLoaded) return;
+    startPrinterWatchdog();
+    if (!isWebBluetoothSupported()) return;
     const connectAll = () => {
       for (const profile of profilesRef.current) {
         if (profile.connectionType === "bluetooth") void autoConnectBluetooth(profile);
@@ -395,19 +575,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
     async (profile: PrinterProfile): Promise<MinimalUsbDevice> => {
       const cached = deviceRegistryRef.current.get(profile.id);
       if (cached?.type === "usb") return cached.device;
-
-      const authorized = await getAuthorizedUsbDevices();
-      const found = authorized.find(
-        (d) =>
-          d.vendorId === profile.usbVendorId &&
-          d.productId === profile.usbProductId,
-      );
-      if (!found) {
-        throw new Error(
-          "Printer tidak ditemukan — pastikan kabel USB tercolok dan sudah pernah diizinkan lewat 'Cari Printer'.",
-        );
-      }
-      return found;
+      return findUsbDeviceFor(profile);
     },
     [],
   );
@@ -557,22 +725,13 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
           return { ok: true };
         }
 
-        const bytes = buildTestPrintBytes(storeName, profile.name);
+        const bytes = buildTestPrintBytes(storeName, profile.name, { nativeQrSample: true });
 
-        if (profile.connectionType === "bluetooth") {
-          suppressReconnect.delete(id);
-          const device = await resolveBluetoothDevice(profile);
-          const entry = await openBluetoothEntry(id, device, FOREGROUND_RECONNECT_WAIT_MS);
-          await writeToBluetoothPrinter(entry.characteristic, bytes);
-        } else {
-          let entry = deviceRegistryRef.current.get(id);
-          if (!entry || entry.type !== "usb") {
-            const device = await resolveUsbDevice(profile);
-            entry = { type: "usb", device };
-            deviceRegistryRef.current.set(id, entry);
-          }
-          await writeToUsbPrinter(entry.device, bytes);
-        }
+        await runExclusive(id, () =>
+          profile.connectionType === "bluetooth"
+            ? sendToBluetooth(profile, bytes)
+            : sendToUsb(profile, bytes),
+        );
 
         setStatuses((prev) => ({ ...prev, [id]: "connected" }));
         touchLastConnected(id);
@@ -584,7 +743,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
         setBusyId(null);
       }
     },
-    [resolveBluetoothDevice, resolveUsbDevice, touchLastConnected],
+    [touchLastConnected],
   );
 
   // Cetak struk transaksi lewat jalur yang sesuai tipe printer, supaya tidak selalu memunculkan dialog.
@@ -599,10 +758,13 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
       const brand = await loadReceiptBrand(data.storeName);
 
       // QR promosi dibuat dari link di Pengaturan setiap kali cetak, jadi perubahan langsung berlaku.
-      const qr =
-        data.kind !== "shift_open" && data.promoUrl
-          ? await loadReceiptQr(data.promoUrl)
+      // Printer dengan "QR bawaan printer" menggambar QR sendiri, jadi bitmap QR tidak perlu dibuat.
+      const wantsQr = data.kind !== "shift_open" && !!data.promoUrl;
+      const nativeQrUrl =
+        wantsQr && profile.nativeQr && profile.connectionType !== "browser"
+          ? normalizePromoUrl(data.promoUrl)
           : null;
+      const qr = wantsQr && !nativeQrUrl ? await loadReceiptQr(data.promoUrl) : null;
 
       if (profile.connectionType === "browser") {
         // window.print() selalu memunculkan dialog. Untuk tanpa dialog, sambungkan printer Bluetooth atau USB.
@@ -612,26 +774,19 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
 
       setBusyId(profile.id);
       try {
-        const bytes = buildReceiptBytes(data, brand, qr);
+        // Pita bitmap yang putih semua diganti perintah geser kertas, supaya data yang dikirim lebih sedikit.
+        const bytes = buildReceiptBytes(
+          data,
+          brand ? { ...brand, raster: compactRasterCached(brand.raster) } : null,
+          qr ? { ...qr, raster: compactRasterCached(qr.raster) } : null,
+          { nativeQrUrl },
+        );
 
-        if (profile.connectionType === "bluetooth") {
-          suppressReconnect.delete(profile.id);
-          const device = await resolveBluetoothDevice(profile);
-          const entry = await openBluetoothEntry(
-            profile.id,
-            device,
-            FOREGROUND_RECONNECT_WAIT_MS,
-          );
-          await writeToBluetoothPrinter(entry.characteristic, bytes);
-        } else {
-          let entry = deviceRegistryRef.current.get(profile.id);
-          if (!entry || entry.type !== "usb") {
-            const device = await resolveUsbDevice(profile);
-            entry = { type: "usb", device };
-            deviceRegistryRef.current.set(profile.id, entry);
-          }
-          await writeToUsbPrinter(entry.device, bytes);
-        }
+        await runExclusive(profile.id, () =>
+          profile.connectionType === "bluetooth"
+            ? sendToBluetooth(profile, bytes)
+            : sendToUsb(profile, bytes),
+        );
 
         setStatuses((prev) => ({ ...prev, [profile.id]: "connected" }));
         touchLastConnected(profile.id);
@@ -643,7 +798,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
         setBusyId(null);
       }
     },
-    [resolveBluetoothDevice, resolveUsbDevice, touchLastConnected],
+    [touchLastConnected],
   );
 
   const setDefaultPrinter = useCallback(
@@ -682,6 +837,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
       const entry = deviceRegistryRef.current.get(id);
       // Hapus sengaja -> jangan coba disambung ulang otomatis.
       suppressReconnect.add(id);
+      cancelBluetoothReconnect(id);
       if (entry?.type === "bluetooth") {
         disconnectBluetoothPrinter(entry.device);
       }
@@ -705,6 +861,70 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
     [persist],
   );
 
+  const updatePrintOptions = useCallback(
+    (id: string, patch: PrintOptionsPatch) => {
+      const next = profilesRef.current.map((p) => (p.id === id ? { ...p, ...patch } : p));
+      persist(next);
+    },
+    [persist],
+  );
+
+  const runSpeedTest = useCallback(
+    async (id: string): Promise<SpeedTestResult> => {
+      const profile = profilesRef.current.find((p) => p.id === id);
+      if (!profile) return { ok: false, error: "Printer tidak ditemukan." };
+      if (profile.connectionType !== "bluetooth") {
+        return { ok: false, error: "Uji kecepatan hanya untuk printer Bluetooth." };
+      }
+
+      setBusyId(id);
+      try {
+        return await runExclusive(id, async (): Promise<SpeedTestResult> => {
+          suppressReconnect.delete(id);
+          const device = await resolveBluetoothDeviceFor(profile);
+          const entry = await openBluetoothEntry(id, device, FOREGROUND_RECONNECT_WAIT_MS);
+          const tested: number[] = [];
+          let rejectedAt: number | null = null;
+          for (let i = 0; i < BLE_CHUNK_OPTIONS.length; i++) {
+            const size = BLE_CHUNK_OPTIONS[i];
+            const isLast = i === BLE_CHUNK_OPTIONS.length - 1;
+            try {
+              await writeToBluetoothPrinter(
+                entry.characteristic,
+                buildSpeedTestBytes(size, isLast),
+                { chunkSize: size },
+              );
+              tested.push(size);
+            } catch {
+              // Browser menolak ukuran ini (mis. melebihi batas MTU di Windows). Ukuran lebih besar pasti ditolak juga.
+              rejectedAt = size;
+              break;
+            }
+          }
+          if (rejectedAt !== null) {
+            // Halaman berhenti di tengah: keluarkan kertasnya dengan ukuran paling aman.
+            try {
+              await writeToBluetoothPrinter(
+                entry.characteristic,
+                withLeadingCut(new Uint8Array(0)),
+                { chunkSize: 20 },
+              );
+            } catch {
+              // Biarkan, hasil uji tetap dilaporkan.
+            }
+          }
+          return { ok: true, tested, rejectedAt };
+        });
+      } catch (err) {
+        setStatuses((prev) => ({ ...prev, [id]: "disconnected" }));
+        return { ok: false, error: friendlyPrinterError(err) };
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [],
+  );
+
   return {
     profiles,
     statuses,
@@ -721,5 +941,7 @@ export function usePrinterProfiles(): UsePrinterProfilesResult {
     setDefaultPrinter,
     renamePrinter,
     removePrinter,
+    updatePrintOptions,
+    runSpeedTest,
   };
 }

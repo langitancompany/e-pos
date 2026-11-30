@@ -4,8 +4,9 @@
 //   - useOpnameSession(id): satu sesi beserta semua itemnya + simpan hitungan,
 //     selesaikan, batalkan.
 //
-// Semua tulis lewat RPC (migration 041): start_stock_opname, save_opname_count,
-// finalize_stock_opname, cancel_stock_opname. Tidak ada INSERT/UPDATE langsung
+// Semua tulis lewat RPC (migration 041, 066): start_stock_opname, save_opname_count,
+// refresh_stock_opname_snapshot, finalize_stock_opname, cancel_stock_opname.
+// Tidak ada INSERT/UPDATE langsung
 // dari client — tabelnya memang hanya punya policy SELECT.
 //
 // Nama pembuat sesi diambil lewat satu query terpisah ke `profiles` (bukan
@@ -288,6 +289,11 @@ interface UseOpnameSessionResult {
   error: string | null;
   refetch: () => void;
   /**
+   * Perbarui stok sistem untuk baris yang belum dihitung ke stok terkini (migration 066).
+   * Mengembalikan jumlah baris yang berubah. Baris yang sudah dihitung tidak disentuh.
+   */
+  refreshSnapshot: () => Promise<number>;
+  /**
    * Simpan hitungan satu produk.
    * - "set": isi hasil hitung fisik (qty wajib).
    * - "add": tambah ke hitungan sekarang (mis. scan +1).
@@ -503,12 +509,32 @@ export function useOpnameSession(sessionId: string): UseOpnameSessionResult {
     [sessionId, refetch],
   );
 
+  const refreshSnapshot = useCallback(async (): Promise<number> => {
+    const { data, error: rpcError } = await supabase.rpc(
+      "refresh_stock_opname_snapshot",
+      { p_session_id: sessionId },
+    );
+
+    if (rpcError) {
+      console.error("refresh_stock_opname_snapshot RPC error:", rpcError);
+      throw new Error(describeError(rpcError, "Gagal memperbarui stok sistem."));
+    }
+
+    if (!data?.success) {
+      throw new Error("Stok sistem gagal diperbarui.");
+    }
+
+    refetch();
+    return Number(data.updated_count ?? 0);
+  }, [sessionId, refetch]);
+
   return {
     session,
     items,
     isLoading,
     error,
     refetch,
+    refreshSnapshot,
     saveCount,
     finalize,
     cancel,

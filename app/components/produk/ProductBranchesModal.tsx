@@ -282,7 +282,7 @@ export default function ProductBranchesModal({
                 {canEdit && (
                   <div className="mt-3 flex justify-end">
                     {row ? (
-                      <Button type="button" size="sm" disabled={busy} onClick={() => save(branch.id, row)}>
+                      <Button type="button" size="md" disabled={busy} onClick={() => save(branch.id, row)}>
                         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         Simpan
                       </Button>

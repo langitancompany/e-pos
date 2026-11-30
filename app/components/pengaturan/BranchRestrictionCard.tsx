@@ -95,7 +95,7 @@ export default function BranchRestrictionCard({
         {!superAdmin && (
           <Button
             type="button"
-            size="sm"
+            size="lg"
             variant="secondary"
             className="shrink-0"
             disabled={!canEdit || candidates.length === 0}

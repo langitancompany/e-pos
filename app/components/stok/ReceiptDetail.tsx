@@ -263,7 +263,7 @@ export default function ReceiptDetail({
               onClick={() => setShowVoid(false)}
               disabled={isVoiding}
               variant="secondary"
-              size="lg"
+              size="md"
               fullWidth
             >
               Kembali

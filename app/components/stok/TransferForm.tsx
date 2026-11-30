@@ -264,7 +264,7 @@ export default function TransferForm({ products, fromBranch, branches, onBack, o
       )}
 
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" size="lg" disabled={saving} onClick={onBack}>
+        <Button type="button" variant="secondary" size="md" disabled={saving} onClick={onBack}>
           Batal
         </Button>
         <Button type="submit" size="lg" disabled={saving || lines.length === 0 || !toBranchId}>

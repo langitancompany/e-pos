@@ -180,7 +180,7 @@ export default function PasskeyModal({ onClose }: PasskeyModalProps) {
                       <Button
                         type="button"
                         variant="danger"
-                        size="sm"
+                        size="md"
                         onClick={() => void handleDelete(p.id)}
                         disabled={isDeleting}
                       >
@@ -190,7 +190,7 @@ export default function PasskeyModal({ onClose }: PasskeyModalProps) {
                       <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
+                        size="md"
                         onClick={() => setConfirmDeleteId(null)}
                         disabled={isDeleting}
                       >

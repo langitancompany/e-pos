@@ -153,7 +153,7 @@ export function CashMovementModal({
             <Button
               type="button"
               onClick={onClose}
-              size="lg"
+              size="md"
               className="flex-1"
             >
               Selesai

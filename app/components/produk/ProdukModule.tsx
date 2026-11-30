@@ -641,7 +641,7 @@ export default function ProdukModule() {
                                     onClick={() => openDeleteConfirm(product)}
                                     title="Hapus produk (pindah ke Sampah)"
                                     variant="outline-danger"
-                                    size="sm"
+                                    size="md"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                     Hapus

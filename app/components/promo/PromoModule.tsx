@@ -147,7 +147,7 @@ export default function PromoModule() {
     <div className="flex h-full flex-col overflow-y-auto bg-zinc-100 p-4 dark:bg-zinc-950 md:p-6">
       {toastElement}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <Button
+        <Button size="lg"
           type="button"
           onClick={() => {
             setActionError("");

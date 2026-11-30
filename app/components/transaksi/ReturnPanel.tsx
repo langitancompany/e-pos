@@ -113,7 +113,7 @@ export default function ReturnPanel({
           onClick={onCancel}
           disabled={isSubmitting}
           variant="secondary"
-          size="sm"
+          size="md"
           className="flex-1"
         >
           Batal
@@ -121,7 +121,7 @@ export default function ReturnPanel({
         <Button
           onClick={onSubmit}
           disabled={isSubmitting}
-          size="sm"
+          size="md"
           className="flex-1"
         >
           {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

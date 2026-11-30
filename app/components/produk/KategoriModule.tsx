@@ -407,7 +407,7 @@ export default function KategoriModule() {
               onClick={closeForm}
               disabled={saving}
               variant="secondary"
-              size="lg"
+              size="md"
             >
               Batal
             </Button>

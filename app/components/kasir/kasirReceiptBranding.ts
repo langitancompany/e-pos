@@ -20,6 +20,7 @@ export function getReceiptBranding(
     storePhone: posSettings.telepon,
     footerText: posSettings.footerStruk,
     headerText: outlet.headerStruk || undefined,
+    paperWidth: posSettings.paperThermal,
     // Struk Buka Kasir (layout shift_open) memang tidak membawa QR promo.
     ...(options.withPromo ? getReceiptPromo(posSettings) : {}),
   };

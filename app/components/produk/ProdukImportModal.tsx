@@ -229,7 +229,7 @@ export default function ProdukImportModal({
 
       {stage.kind === "pick" && (
         <Footer>
-          <Button type="button" variant="secondary" size="lg" onClick={handleClose}>
+          <Button type="button" variant="secondary" size="md" onClick={handleClose}>
             Batal
           </Button>
         </Footer>
@@ -258,7 +258,7 @@ export default function ProdukImportModal({
 
       {stage.kind === "done" && (
         <Footer>
-          <Button type="button" size="lg" onClick={handleClose}>
+          <Button type="button" size="md" onClick={handleClose}>
             Selesai
           </Button>
         </Footer>
@@ -330,7 +330,7 @@ function PickStep({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
+          size="lg"
           onClick={onDownloadTemplate}
           disabled={templateBusy}
         >

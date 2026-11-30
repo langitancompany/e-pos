@@ -229,7 +229,7 @@ export default function ExpenseCategoriesTab({
             {canCreate && (
               <Button
                 type="button"
-                size="sm"
+                size="lg"
                 className="mt-3"
                 onClick={() => setModal({ kind: "form", category: null })}
               >

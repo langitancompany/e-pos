@@ -531,7 +531,7 @@ export default function GiftForm({
           onClick={onBack}
           disabled={isSaving}
           variant="secondary"
-          size="lg"
+          size="md"
         >
           Batal
         </Button>
@@ -539,7 +539,7 @@ export default function GiftForm({
           type="button"
           onClick={handleSubmit}
           disabled={isSaving}
-          size="lg"
+          size="md"
         >
           {isSaving ? (
             <Loader2 className="h-4 w-4 animate-spin" />

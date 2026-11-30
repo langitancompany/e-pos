@@ -387,7 +387,7 @@ export default function SampahModule() {
                             }
                             disabled={restoringId === product.id}
                             variant="outline-danger"
-                            size="sm"
+                            size="md"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             Hapus Permanen
@@ -485,7 +485,7 @@ export default function SampahModule() {
                             }
                             disabled={restoringId === transaction.id}
                             variant="outline-danger"
-                            size="sm"
+                            size="md"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             Hapus Permanen

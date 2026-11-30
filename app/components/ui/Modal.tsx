@@ -15,7 +15,7 @@
 //   </Modal>
 //
 // Props:
-//   size      "sm" | "md" | "lg" | "xl" | "2xl" — lebar maksimum kartu.
+//   size      "sm" | "md" | "lg" | "xl" | "2xl" | "4xl" — lebar maksimum kartu.
 //   padding   "lg" (p-6, default) | "md" (p-5) | "none" (isi mengatur sendiri,
 //             mis. header/footer bergaris).
 //   layout    "scroll" (default: isi memanjang -> kartu bisa digulir)
@@ -34,7 +34,7 @@
 import { useEffect, type HTMLAttributes, type ReactNode } from "react";
 import { X } from "lucide-react";
 
-export type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl";
+export type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl" | "4xl";
 
 const SIZE_CLASS: Record<ModalSize, string> = {
   sm: "max-w-sm",
@@ -42,6 +42,7 @@ const SIZE_CLASS: Record<ModalSize, string> = {
   lg: "max-w-lg",
   xl: "max-w-xl",
   "2xl": "max-w-2xl",
+  "4xl": "max-w-4xl",
 };
 
 const PADDING_CLASS = {

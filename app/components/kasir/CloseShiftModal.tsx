@@ -250,7 +250,7 @@ export function CloseShiftModal({
         onClick={handleSubmit}
         disabled={isSubmitting}
         variant="danger"
-        size="lg"
+        size="md"
         fullWidth
         className="mt-5"
       >
@@ -365,7 +365,7 @@ export function CloseShiftSummaryModal({
       <Button
         type="button"
         onClick={onDone}
-        size="lg"
+        size="md"
         fullWidth
         className="mt-5"
       >
