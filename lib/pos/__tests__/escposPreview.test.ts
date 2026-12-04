@@ -90,10 +90,10 @@ describe("struk dari pengaturan outlet", () => {
   });
 
   it("barcode nomor struk dipersempit di 58mm supaya muat", () => {
-    const module = (data: ReceiptData) =>
+    const findBarcode = (data: ReceiptData) =>
       interpretEscPos(buildReceiptBytes(data)).find((op) => op.type === "barcode");
-    expect(module(sale)).toMatchObject({ module: 2 });
-    expect(module({ ...sale, paperWidth: "58mm" })).toMatchObject({ module: 1 });
+    expect(findBarcode(sale)).toMatchObject({ module: 2 });
+    expect(findBarcode({ ...sale, paperWidth: "58mm" })).toMatchObject({ module: 1 });
   });
 
   it("footer bisa beberapa baris", () => {
