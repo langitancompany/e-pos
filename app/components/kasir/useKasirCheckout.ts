@@ -20,13 +20,22 @@ import {
   type ReceiptData,
 } from "@/lib/pos/printLogic";
 import {
+  buildCreateTransactionArgs,
   createTransaction,
+  validateCreateTransactionParams,
   type CreatedPayment,
+  type CreateTransactionParams,
   type PaymentMethod,
   type SplitPaymentLine,
 } from "@/lib/pos/transactionApi";
 import { buildSaleReceipt, summarizeSplitPayment } from "@/lib/pos/kasirLogic";
+import { reportNetworkFailure, reportOnline } from "@/lib/pos/offline/connection";
+import { newClientId, nextOfflineReceiptNo } from "@/lib/pos/offline/deviceReceipt";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { offlineSaleBlockReason, splitCashChange } from "@/lib/pos/offline/offlineLogic";
+import { enqueueOfflineSale } from "@/lib/pos/offline/outbox";
 import { getReceiptBranding } from "./kasirReceiptBranding";
+import { formatMethodLabel } from "./paymentUtils";
 import type {
   KasirUser,
   OutletSettingsValue,
@@ -58,6 +67,22 @@ interface Params {
   /** Kosongkan keranjang, kembali ke layar Produk, lepas pelanggan & diskon manual. */
   resetAfterSale: () => void;
   setTransactionError: Dispatch<SetStateAction<string | null>>;
+  /** ── TAMBAHAN (mode offline, 067) ── Status koneksi ke server saat ini. */
+  isOnline: boolean;
+  /** Sesi kas aktif; penjualan offline wajib masuk ke sesi ini saat dikirim nanti. */
+  shiftId: string | null;
+  branchId: string | null;
+}
+
+// Penyimpanan online yang menggantung lebih lama dari ini dianggap putus koneksi dan
+// penjualan masuk antrean offline. Aman karena save_sale idempoten (clientId sama).
+const ONLINE_SAVE_TIMEOUT_MS = 15_000;
+
+interface SavedSale {
+  receiptNo: string;
+  changeAmount: number;
+  paymentId: string;
+  payments: CreatedPayment[];
 }
 
 export interface ConfirmPaymentExtra {
@@ -95,8 +120,96 @@ export function useKasirCheckout({
   refetchProducts,
   resetAfterSale,
   setTransactionError,
+  isOnline,
+  shiftId,
+  branchId,
 }: Params) {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+
+  /**
+   * Simpan penjualan: online lewat save_sale, atau ke antrean offline kalau server tidak
+   * terjangkau (sebelum atau selama penyimpanan). Penolakan server tetap dilempar.
+   */
+  const saveSale = async (
+    params: CreateTransactionParams,
+    offline: {
+      methods: PaymentMethod[];
+      changeAmount: number;
+      methodLabel: string;
+      buildReceipt: (receiptNo: string, createdAt: string, changeAmount: number) => ReceiptData;
+    },
+  ): Promise<{ saved: SavedSale; createdAt: string }> => {
+    const clientId = newClientId();
+    const blockReason = offlineSaleBlockReason({
+      methods: offline.methods,
+      pointsRedeemed: params.pointsRedeemed,
+      digitalOrderId: params.digitalOrderId,
+    });
+
+    if (isOnline) {
+      try {
+        const result = await createTransaction(params, {
+          clientId,
+          timeoutMs: ONLINE_SAVE_TIMEOUT_MS,
+        });
+        reportOnline();
+        return {
+          saved: {
+            receiptNo: result.receipt_no,
+            changeAmount: result.change_amount,
+            paymentId: result.payment_id,
+            payments: result.payments,
+          },
+          createdAt: new Date().toISOString(),
+        };
+      } catch (err) {
+        if (!isNetworkError(err)) throw err;
+        reportNetworkFailure();
+        if (blockReason) {
+          throw new Error(`Koneksi internet terputus. ${blockReason}`);
+        }
+      }
+    } else if (blockReason) {
+      throw new Error(blockReason);
+    }
+
+    if (!shiftId || !user?.id) {
+      throw new Error("Sesi kas tidak ditemukan di perangkat ini. Sambungkan internet lalu coba lagi.");
+    }
+
+    validateCreateTransactionParams(params);
+    const createdAt = new Date().toISOString();
+    const receiptNo = nextOfflineReceiptNo(new Date(createdAt), outlet.timezone);
+    const receipt = offline.buildReceipt(receiptNo, createdAt, offline.changeAmount);
+
+    await enqueueOfflineSale({
+      clientId,
+      userId: user.id,
+      cashierName: user.full_name ?? user.email ?? null,
+      shiftId,
+      branchId,
+      receiptNo,
+      createdAt,
+      total: params.total,
+      methodLabel: offline.methodLabel,
+      args: buildCreateTransactionArgs(params),
+      receipt,
+    });
+
+    return {
+      saved: {
+        receiptNo,
+        changeAmount: offline.changeAmount,
+        paymentId: clientId,
+        payments: offline.methods.map((method) => ({
+          payment_id: clientId,
+          method,
+          amount: 0,
+        })),
+      },
+      createdAt,
+    };
+  };
   const [isSavingTransaction, setIsSavingTransaction] = useState(false);
 
   // Struk transaksi TERAKHIR yang berhasil dibayar + no. HP pelanggan, disimpan
@@ -137,48 +250,67 @@ export function useKasirCheckout({
       const effectiveCustomerPhone =
         extra?.customerPhone || selectedCustomer?.phone || undefined;
 
-      const customerId = await resolveCustomerId(
-        extra?.customerName,
-        extra?.customerPhone,
-      );
+      // Offline: pelanggan baru tidak bisa didaftarkan, cukup pelanggan yang sudah dipilih.
+      const customerId = isOnline
+        ? await resolveCustomerId(extra?.customerName, extra?.customerPhone)
+        : selectedCustomer?.id;
 
-      const result = await createTransaction({
-        items: cart,
-        subtotal,
-        discount,
-        promoId,
-        tax,
-        total: grandTotal,
-        paymentMethod: method,
-        paymentAmount: paidAmount,
-        receivedAmount: method === "CASH" ? paidAmount : undefined,
-        customerName: effectiveCustomerName,
-        customerPhone: effectiveCustomerPhone,
-        dueDate: extra?.dueDate,
-        customerId,
-        pointsRedeemed: pointsBeingUsed,
-        digitalOrderId: extra?.digitalOrderId,
-      });
+      const buildReceipt = (
+        receiptNo: string,
+        createdAt: string,
+        changeAmount: number,
+      ) =>
+        buildSaleReceipt({
+          promoName,
+          branding: getReceiptBranding(posSettings, outlet, { withPromo: true }),
+          receiptNo,
+          createdAt,
+          cashierName: user?.full_name ?? user?.email ?? null,
+          customerName: effectiveCustomerName,
+          cart,
+          subtotal,
+          discount,
+          tax,
+          total: grandTotal,
+          paidAmount,
+          changeAmount,
+          method,
+        });
+
+      const { saved, createdAt } = await saveSale(
+        {
+          items: cart,
+          subtotal,
+          discount,
+          promoId,
+          tax,
+          total: grandTotal,
+          paymentMethod: method,
+          paymentAmount: paidAmount,
+          receivedAmount: method === "CASH" ? paidAmount : undefined,
+          customerName: effectiveCustomerName,
+          customerPhone: effectiveCustomerPhone,
+          dueDate: extra?.dueDate,
+          customerId,
+          pointsRedeemed: pointsBeingUsed,
+          digitalOrderId: extra?.digitalOrderId,
+        },
+        {
+          methods: [method],
+          changeAmount: change,
+          methodLabel: formatMethodLabel(method),
+          buildReceipt,
+        },
+      );
 
       // Segarkan saldo poin di daftar pelanggan (server sudah memotong/menambah).
       refetchCustomers();
 
-      const receiptData = buildSaleReceipt({
-        promoName,
-        branding: getReceiptBranding(posSettings, outlet, { withPromo: true }),
-        receiptNo: result.receipt_no,
-        createdAt: new Date().toISOString(),
-        cashierName: user?.full_name ?? user?.email ?? null,
-        customerName: effectiveCustomerName,
-        cart,
-        subtotal,
-        discount,
-        tax,
-        total: grandTotal,
-        paidAmount,
-        changeAmount: result.change_amount ?? change,
-        method,
-      });
+      const receiptData = buildReceipt(
+        saved.receiptNo,
+        createdAt,
+        saved.changeAmount,
+      );
 
       // Cetak otomatis dipicu PaymentModal lewat onPrint saat layar sukses
       // muncul; struk + no. HP disimpan agar "Kirim WA" tahu struk MANA.
@@ -187,7 +319,7 @@ export function useKasirCheckout({
 
       resetAfterSale();
       await refetchProducts();
-      return { paymentId: result.payment_id };
+      return { paymentId: saved.paymentId };
     } catch (err) {
       console.error("Transaction failed:", err);
       const message =
@@ -218,53 +350,71 @@ export function useKasirCheckout({
       const effectiveCustomerPhone =
         extra?.customerPhone || selectedCustomer?.phone || undefined;
 
-      const customerId = await resolveCustomerId(
-        extra?.customerName,
-        extra?.customerPhone,
-      );
-
-      const result = await createTransaction({
-        items: cart,
-        subtotal,
-        discount,
-        promoId,
-        tax,
-        total: grandTotal,
-        payments: lines,
-        customerName: effectiveCustomerName,
-        customerPhone: effectiveCustomerPhone,
-        customerId,
-        pointsRedeemed: pointsBeingUsed,
-        digitalOrderId: extra?.digitalOrderId,
-      });
-
-      refetchCustomers();
+      const customerId = isOnline
+        ? await resolveCustomerId(extra?.customerName, extra?.customerPhone)
+        : selectedCustomer?.id;
 
       const { totalPaid, methodLabel } = summarizeSplitPayment(lines);
 
-      const receiptData = buildSaleReceipt({
-        promoName,
-        branding: getReceiptBranding(posSettings, outlet, { withPromo: true }),
-        receiptNo: result.receipt_no,
-        createdAt: new Date().toISOString(),
-        cashierName: user?.full_name ?? user?.email ?? null,
-        customerName: effectiveCustomerName,
-        cart,
-        subtotal,
-        discount,
-        tax,
-        total: grandTotal,
-        paidAmount: totalPaid,
-        changeAmount: result.change_amount ?? 0,
-        method: methodLabel,
-      });
+      const buildReceipt = (
+        receiptNo: string,
+        createdAt: string,
+        changeAmount: number,
+      ) =>
+        buildSaleReceipt({
+          promoName,
+          branding: getReceiptBranding(posSettings, outlet, { withPromo: true }),
+          receiptNo,
+          createdAt,
+          cashierName: user?.full_name ?? user?.email ?? null,
+          customerName: effectiveCustomerName,
+          cart,
+          subtotal,
+          discount,
+          tax,
+          total: grandTotal,
+          paidAmount: totalPaid,
+          changeAmount,
+          method: methodLabel,
+        });
+
+      const { saved, createdAt } = await saveSale(
+        {
+          items: cart,
+          subtotal,
+          discount,
+          promoId,
+          tax,
+          total: grandTotal,
+          payments: lines,
+          customerName: effectiveCustomerName,
+          customerPhone: effectiveCustomerPhone,
+          customerId,
+          pointsRedeemed: pointsBeingUsed,
+          digitalOrderId: extra?.digitalOrderId,
+        },
+        {
+          methods: lines.map((line) => line.method),
+          changeAmount: splitCashChange(lines),
+          methodLabel,
+          buildReceipt,
+        },
+      );
+
+      refetchCustomers();
+
+      const receiptData = buildReceipt(
+        saved.receiptNo,
+        createdAt,
+        saved.changeAmount,
+      );
 
       setLastReceipt(receiptData);
       setLastCustomerPhone(effectiveCustomerPhone ?? null);
 
       resetAfterSale();
       await refetchProducts();
-      return { payments: result.payments };
+      return { payments: saved.payments };
     } catch (err) {
       console.error("Split transaction failed:", err);
       const message =

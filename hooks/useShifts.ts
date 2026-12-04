@@ -21,6 +21,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getActiveBranchId } from "@/hooks/useActiveBranch";
+import { getCachedUserId } from "@/lib/pos/offline/authCache";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { loadSnapshot, saveSnapshot, snapshotKeys } from "@/lib/pos/offline/snapshots";
 
 const supabase = createClient();
 
@@ -109,7 +112,32 @@ export function useShifts(): UseShiftsResult {
 
       const {
         data: { user },
+        error: userError,
       } = await supabase.auth.getUser();
+
+      const applyRows = (rows: ShiftSession[], count: number | null) => {
+        setAllIds(rows.map((row) => row.id));
+        setTotalCount(count ?? rows.length);
+        setActiveShift(rows.find((row) => row.status === "OPEN") ?? null);
+        setHistory(rows.filter((row) => row.status === "CLOSED"));
+        setIsLoading(false);
+      };
+
+      // ── TAMBAHAN (mode offline, 067) ── Shift terakhir yang diketahui, supaya kasir yang
+      // sudah membuka sesi tetap bisa berjualan saat server tidak terjangkau.
+      const applySnapshot = async (userId: string | null): Promise<boolean> => {
+        if (!userId) return false;
+        const cached = await loadSnapshot<{ rows: ShiftSession[]; count: number | null }>(
+          snapshotKeys.shifts(userId),
+        );
+        if (isCancelled || !cached) return false;
+        applyRows(cached.rows, cached.count);
+        return true;
+      };
+
+      if (!user && (isNetworkError(userError) || !navigator.onLine)) {
+        if (await applySnapshot(getCachedUserId())) return;
+      }
 
       if (!user) {
         // Belum login — bukan kondisi error, cukup kosongkan state (pola sama
@@ -134,6 +162,10 @@ export function useShifts(): UseShiftsResult {
 
       if (isCancelled) return;
 
+      if (fetchError && isNetworkError(fetchError) && (await applySnapshot(user.id))) {
+        return;
+      }
+
       if (fetchError) {
         setError(fetchError.message || "Gagal memuat data shift.");
         setActiveShift(null);
@@ -143,11 +175,8 @@ export function useShifts(): UseShiftsResult {
       }
 
       const rows = (data ?? []) as ShiftSession[];
-      setAllIds(rows.map((row) => row.id));
-      setTotalCount(count ?? rows.length);
-      setActiveShift(rows.find((row) => row.status === "OPEN") ?? null);
-      setHistory(rows.filter((row) => row.status === "CLOSED"));
-      setIsLoading(false);
+      applyRows(rows, count);
+      void saveSnapshot(snapshotKeys.shifts(user.id), { rows, count });
     }
 
     load();
@@ -165,7 +194,12 @@ export function useShifts(): UseShiftsResult {
 
       const {
         data: { user },
+        error: userError,
       } = await supabase.auth.getUser();
+
+      if (!user && (isNetworkError(userError) || !navigator.onLine)) {
+        throw new Error("Membuka sesi kas butuh koneksi internet. Sambungkan dulu, lalu coba lagi.");
+      }
 
       if (!user) {
         throw new Error("Sesi login tidak ditemukan. Silakan login ulang.");

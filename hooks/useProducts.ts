@@ -19,6 +19,9 @@ import {
   overlayBranchProducts,
   type ProductBranchRow,
 } from "@/lib/pos/productBranch";
+import { reportNetworkFailure } from "@/lib/pos/offline/connection";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { loadSnapshot, saveSnapshot, snapshotKeys } from "@/lib/pos/offline/snapshots";
 
 const supabase = createClient();
 
@@ -84,6 +87,23 @@ export function useProducts(
     setIsLoading(true);
     setError(null);
 
+    // ── TAMBAHAN (mode offline, 067) ── Katalog Kasir disimpan setiap berhasil dimuat;
+    // saat server tidak terjangkau, salinan terakhir itu yang ditampilkan.
+    const cacheKey = includeInactive ? null : snapshotKeys.products(branchId);
+    const fallBackToSnapshot = async (message: string) => {
+      const cached = cacheKey
+        ? await loadSnapshot<ProductWithCategory[]>(cacheKey)
+        : null;
+      if (cached) {
+        reportNetworkFailure();
+        setProducts(cached);
+      } else {
+        setError(message);
+        setProducts([]);
+      }
+      setIsLoading(false);
+    };
+
     let query = supabase
       .from("products")
       .select("*, category:categories(*)")
@@ -99,6 +119,10 @@ export function useProducts(
     const { data, error: fetchError } = await query;
 
     if (fetchError) {
+      if (isNetworkError(fetchError)) {
+        await fallBackToSnapshot(fetchError.message);
+        return;
+      }
       setError(fetchError.message);
       setProducts([]);
       setIsLoading(false);
@@ -110,11 +134,17 @@ export function useProducts(
     // Tanpa outlet aktif (migration 047 belum jalan) produk tampil apa adanya.
     if (!branchId) {
       setProducts(masters);
+      if (cacheKey) void saveSnapshot(cacheKey, masters);
       setIsLoading(false);
       return;
     }
 
     const branchRows = await fetchBranchRows(branchId);
+
+    if (branchRows.error && isNetworkError(branchRows.error)) {
+      await fallBackToSnapshot(branchRows.error.message ?? "Gagal memuat produk outlet.");
+      return;
+    }
 
     if (branchRows.error) {
       // Migration 052 belum dijalankan: perilaku lama (satu stok untuk semua outlet).
@@ -134,6 +164,7 @@ export function useProducts(
       includeInactive ? "listed" : "available",
     );
     setProducts(merged);
+    if (cacheKey) void saveSnapshot(cacheKey, merged);
     setIsLoading(false);
   }, [includeInactive, branchId, branchReady]);
 

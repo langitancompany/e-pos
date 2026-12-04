@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { listPromos, savePromo, type SavePromoInput } from "@/lib/pos/promoApi";
 import type { Promo } from "@/lib/pos/promoLogic";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { loadSnapshot, saveSnapshot, snapshotKeys } from "@/lib/pos/offline/snapshots";
 
 export function usePromos() {
   const [promos, setPromos] = useState<Promo[]>([]);
@@ -22,8 +24,17 @@ export function usePromos() {
       try {
         const rows = await listPromos();
         if (!isCancelled) setPromos(rows);
+        void saveSnapshot(snapshotKeys.promos(), rows);
       } catch (err) {
+        // ── TAMBAHAN (mode offline, 067) ── Promo terakhir tetap bisa dipilih di Kasir.
+        const cached = isNetworkError(err)
+          ? await loadSnapshot<Promo[]>(snapshotKeys.promos())
+          : null;
         if (isCancelled) return;
+        if (cached) {
+          setPromos(cached);
+          return;
+        }
         console.error("usePromos load error:", err);
         setError(err instanceof Error ? err.message : "Gagal memuat promo.");
       } finally {

@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, Fingerprint, Loader2, LogOut } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { clearStoredMenu } from "@/lib/pos/activeMenu";
+import { getOutboxState } from "@/lib/pos/offline/outbox";
 import PasskeyModal from "./PasskeyModal";
 
 /** Inisial maksimal 2 huruf dari nama (mis. "MTs Al Falahiyah" → "MA"). */
@@ -59,6 +60,15 @@ export default function UserMenu() {
 
   async function handleSignOut() {
     if (isSigningOut) return;
+    const pending = getOutboxState().sales.length;
+    if (
+      pending > 0 &&
+      !window.confirm(
+        `Masih ada ${pending} penjualan offline yang belum terkirim. Penjualan itu baru terkirim setelah akun ini login lagi di perangkat ini. Tetap keluar?`,
+      )
+    ) {
+      return;
+    }
     setIsSigningOut(true);
     setSignOutError("");
     try {

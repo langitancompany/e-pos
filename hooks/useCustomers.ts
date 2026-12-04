@@ -13,6 +13,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { loadSnapshot, saveSnapshot, snapshotKeys } from "@/lib/pos/offline/snapshots";
 
 const supabase = createClient();
 
@@ -64,13 +66,23 @@ export function useCustomers(): UseCustomersResult {
       if (isCancelled) return;
 
       if (fetchError) {
-        setError(fetchError.message || "Gagal memuat data pelanggan.");
-        setCustomers([]);
+        // ── TAMBAHAN (mode offline, 067) ── Daftar pelanggan terakhir untuk pencarian di Kasir.
+        const cached = isNetworkError(fetchError)
+          ? await loadSnapshot<Customer[]>(snapshotKeys.customers())
+          : null;
+        if (isCancelled) return;
+        if (cached) {
+          setCustomers(cached);
+        } else {
+          setError(fetchError.message || "Gagal memuat data pelanggan.");
+          setCustomers([]);
+        }
         setIsLoading(false);
         return;
       }
 
       setCustomers((data ?? []) as Customer[]);
+      void saveSnapshot(snapshotKeys.customers(), data ?? []);
       setIsLoading(false);
     }
 

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import InstallPrompt from "@/app/components/misc/InstallPrompt";
+import ServiceWorkerRegistrar from "@/app/components/misc/ServiceWorkerRegistrar";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -104,6 +105,8 @@ export default function RootLayout({
         {children}
         {/* Ajakan "Pasang aplikasi" — hanya muncul jika belum terpasang */}
         <InstallPrompt />
+        {/* Kerangka aplikasi tersimpan untuk mode offline (lihat public/sw.js) */}
+        <ServiceWorkerRegistrar />
       </body>
     </html>
   );

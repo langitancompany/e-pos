@@ -13,6 +13,8 @@ import { createClient } from "@/lib/supabase/client";
 // ── TAMBAHAN (migration 047, multi cabang) ── Identitas toko mengikuti cabang aktif.
 import { useActiveBranch } from "@/hooks/useActiveBranch";
 import { branchSettingsOverlay } from "@/lib/pos/branches";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { loadSnapshot, saveSnapshot, snapshotKeys } from "@/lib/pos/offline/snapshots";
 
 const supabase = createClient();
 
@@ -191,7 +193,15 @@ export function useSettings(options: { raw?: boolean } = {}): UseSettingsResult 
       .from("settings")
       .select("*");
 
-    if (fetchError) {
+    // ── TAMBAHAN (mode offline, 067) ── Pengaturan struk & pajak dari salinan terakhir.
+    const cached =
+      fetchError && isNetworkError(fetchError)
+        ? await loadSnapshot<SettingRow[]>(snapshotKeys.settings())
+        : null;
+
+    if (cached) {
+      setRows(cached);
+    } else if (fetchError) {
       setError(fetchError.message);
       // Baris TIDAK dikosongkan ke [] di sini secara sengaja — biarkan `settings`
       // (lihat useMemo di bawah) tetap jatuh ke DEFAULT_SETTINGS lewat parseSettings([]),
@@ -199,6 +209,7 @@ export function useSettings(options: { raw?: boolean } = {}): UseSettingsResult 
       setRows([]);
     } else {
       setRows((data ?? []) as SettingRow[]);
+      void saveSnapshot(snapshotKeys.settings(), data ?? []);
     }
 
     setIsLoading(false);

@@ -23,6 +23,7 @@ import {
   Monitor,
   Banknote,
 } from "lucide-react";
+import OfflineStatusButton from "./OfflineStatusButton";
 
 interface KasirTopBarProps {
   storeName: string;
@@ -37,6 +38,14 @@ interface KasirTopBarProps {
   onOpenDisplay: () => void;
   /** "card" = kartu berdiri sendiri (mode PC). "strip" = bar tipis (mode Tablet). */
   variant?: "strip" | "card";
+  /** ── TAMBAHAN (mode offline, 067) ── Status koneksi & antrean penjualan offline. */
+  offline?: {
+    online: boolean;
+    pendingCount: number;
+    failedCount: number;
+    syncing: boolean;
+    onOpen: () => void;
+  };
 }
 
 export default function KasirTopBar({
@@ -50,6 +59,7 @@ export default function KasirTopBar({
   onToggleLayout,
   onOpenDisplay,
   variant = "strip",
+  offline,
 }: KasirTopBarProps) {
   const isCard = variant === "card";
 
@@ -84,6 +94,16 @@ export default function KasirTopBar({
             </span>
           )}
         </button>
+        {offline && (
+          <OfflineStatusButton
+            online={offline.online}
+            pendingCount={offline.pendingCount}
+            failedCount={offline.failedCount}
+            syncing={offline.syncing}
+            onClick={offline.onOpen}
+            baseClassName={btnBase}
+          />
+        )}
       </div>
 
       <h1

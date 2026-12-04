@@ -5,6 +5,9 @@ import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { MODULE_KEYS, resolvePermissions } from "@/lib/pos/permissionModules";
 import { getUserRoles, roleLabel } from "@/lib/pos/roles";
+import { clearCachedUser, loadCachedUser, saveCachedUser } from "@/lib/pos/offline/authCache";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { clearSnapshots } from "@/lib/pos/offline/snapshots";
 
 // ── KOREKSI (bug: "selalu rendering" / risiko rate limit auth) ── Dipindah
 // ke scope MODUL (dipanggil sekali saat file ini pertama kali diimpor),
@@ -103,6 +106,15 @@ export function useAuth(): UseAuthResult {
       .eq("id", authUserId)
       .single();
 
+    if (profileError && isNetworkError(profileError)) {
+      // Offline: pakai profil terakhir milik user yang sama.
+      const cached = loadCachedUser<AuthUser>();
+      if (cached?.id === authUserId) {
+        setUser(cached);
+        return;
+      }
+    }
+
     if (profileError || !data) {
       setError(
         "Login berhasil tapi profil tidak ditemukan — pastikan sudah insert baris di tabel profiles."
@@ -129,7 +141,7 @@ export function useAuth(): UseAuthResult {
     }
     const permissions = MODULE_KEYS.filter((key) => permissionActions[key].view);
 
-    setUser({
+    const nextUser: AuthUser = {
       id: authUserId,
       email,
       full_name: data.full_name,
@@ -139,27 +151,37 @@ export function useAuth(): UseAuthResult {
       permissions: isSuperAdmin ? [...MODULE_KEYS] : permissions,
       permissionActions,
       is_active: data.is_active,
-    });
+    };
+    saveCachedUser(nextUser);
+    setUser(nextUser);
   }
 
   useEffect(() => {
     let isCancelled = false;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(({ data: { session }, error: sessionError }) => {
       if (isCancelled) return;
       if (session?.user) {
         loadProfile(session.user.id, session.user.email ?? null).finally(() =>
           setIsLoading(false)
         );
-      } else {
-        setIsLoading(false);
+        return;
       }
+      // ── TAMBAHAN (mode offline, 067) ── Token kedaluwarsa dan tidak bisa diperbarui
+      // karena offline: tetap pakai profil terakhir supaya kasir bisa lanjut berjualan.
+      // Penjualan baru dikirim ke server setelah koneksi (dan sesi login) kembali.
+      if (isNetworkError(sessionError) || !navigator.onLine) {
+        const cached = loadCachedUser<AuthUser>();
+        if (cached) setUser(cached);
+      }
+      setIsLoading(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (session?.user) {
         loadProfile(session.user.id, session.user.email ?? null);
-      } else {
+      } else if (event === "SIGNED_OUT" || !loadCachedUser()) {
+        // Sesi kosong karena gagal diperbarui saat offline bukan logout: profil tersimpan dipakai terus.
         setUser(null);
       }
     });
@@ -186,6 +208,9 @@ export function useAuth(): UseAuthResult {
 
   async function signOut() {
     await supabase.auth.signOut();
+    // Antrean penjualan offline sengaja TIDAK dihapus: terkirim saat kasir itu login lagi.
+    clearCachedUser();
+    await clearSnapshots();
     setUser(null);
   }
 

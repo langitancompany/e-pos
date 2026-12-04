@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/client";
 import { CartItem } from "./types";
+import { isMissingRpcError } from "./offline/network";
 
 const supabase = createClient();
 
@@ -228,9 +229,91 @@ export interface CreateTransactionResult {
  * walau user sudah login, sehingga cashier_id tidak pernah terisi. Sekarang pakai
  * createClient() dari @/lib/supabase/client supaya sesi login ikut terbawa ke RPC.
  */
+export interface CreateTransactionOptions {
+  /**
+   * ── TAMBAHAN (067, mode offline) ── UUID dari perangkat. Kalau diisi (dan bukan
+   * pembayaran Digital), transaksi disimpan lewat RPC idempoten `save_sale`: kirim
+   * ulang dengan clientId yang sama tidak membuat transaksi ganda.
+   */
+  clientId?: string;
+  /** Batalkan permintaan setelah sekian milidetik (dianggap gagal jaringan). */
+  timeoutMs?: number;
+}
+
+/** Error RPC yang tetap membawa kode Postgres/PostgREST supaya bisa dibedakan dari gagal jaringan. */
+function rpcError(
+  error: { message?: string; code?: string; details?: string },
+  fallback: string,
+): Error {
+  const err = new Error(error.message || fallback) as Error & {
+    code?: string;
+    details?: string;
+  };
+  err.code = error.code;
+  err.details = error.details;
+  return err;
+}
+
+function withTimeout<T extends { abortSignal: (signal: AbortSignal) => T }>(
+  builder: T,
+  timeoutMs: number | undefined,
+): { builder: T; clear: () => void } {
+  if (!timeoutMs) return { builder, clear: () => {} };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return { builder: builder.abortSignal(controller.signal), clear: () => clearTimeout(timer) };
+}
+
 export async function createTransaction(
   params: CreateTransactionParams,
+  options: CreateTransactionOptions = {},
 ): Promise<CreateTransactionResult> {
+  validateCreateTransactionParams(params);
+  const rpcArgs = buildCreateTransactionArgs(params);
+  const digitalOrderId = params.digitalOrderId?.trim() || undefined;
+
+  // ── Mode offline (067) ── Jalur idempoten untuk semua penjualan non-Digital. Digital
+  // tetap lewat create_transaction_digital (order Midtrans sudah mencegah dobel).
+  if (options.clientId && !digitalOrderId) {
+    const call = withTimeout(
+      supabase.rpc("save_sale", { p_client_id: options.clientId, p_args: rpcArgs }),
+      options.timeoutMs,
+    );
+    try {
+      const { data, error } = await call.builder;
+      if (!error) return normalizeCreateTransactionResult(data, params);
+      if (!isMissingRpcError(error, "save_sale")) {
+        console.error("save_sale RPC error:", error);
+        throw rpcError(error, "Gagal menyimpan transaksi.");
+      }
+      // Migration 067 belum dijalankan: pakai jalur lama (tanpa perlindungan kirim ulang).
+      console.warn("RPC save_sale belum ada; jalankan migration 067. Memakai create_transaction.");
+    } finally {
+      call.clear();
+    }
+  }
+
+  const call = withTimeout(
+    supabase.rpc(
+      digitalOrderId ? "create_transaction_digital" : "create_transaction",
+      digitalOrderId ? { p_order_id: digitalOrderId, ...rpcArgs } : rpcArgs,
+    ),
+    options.timeoutMs,
+  );
+  try {
+    const { data, error } = await call.builder;
+    if (error) {
+      console.error("create_transaction RPC error:", error);
+      throw rpcError(error, "Gagal menyimpan transaksi.");
+    }
+    return normalizeCreateTransactionResult(data, params);
+  } finally {
+    call.clear();
+  }
+}
+
+/** Validasi ringan di client (pesan cepat). Validasi sebenarnya tetap di RPC. */
+export function validateCreateTransactionParams(params: CreateTransactionParams): void {
   if (params.items.length === 0) {
     throw new Error("Keranjang masih kosong.");
   }
@@ -274,15 +357,6 @@ export async function createTransaction(
     }
   }
 
-  const rpcItems = params.items.map((item) => ({
-    product_id: item.product.id,
-    qty: item.qty,
-    unit_price: item.product.sell_price,
-    discount: 0,
-    subtotal: item.product.sell_price * item.qty,
-    ...(item.note ? { description: item.note } : {}),
-  }));
-
   // ── TAMBAHAN (Midtrans) ── Ada digitalOrderId => lewat RPC pembungkus yang
   // memverifikasi pembayaran Midtrans dulu. Argumen lainnya SAMA persis.
   const digitalOrderId = params.digitalOrderId?.trim() || undefined;
@@ -305,11 +379,26 @@ export async function createTransaction(
   if (pointsRedeemed < 0 || !Number.isInteger(pointsRedeemed)) {
     throw new Error("Jumlah poin yang dipakai tidak valid.");
   }
+}
 
-  const { data, error } = await supabase.rpc(
-    digitalOrderId ? "create_transaction_digital" : "create_transaction",
-    {
-    ...(digitalOrderId ? { p_order_id: digitalOrderId } : {}),
+/**
+ * Argumen RPC create_transaction (tanpa p_order_id). Dipakai jalur online DAN antrean
+ * offline (067), jadi penjualan offline dikirim dengan bentuk yang persis sama.
+ */
+export function buildCreateTransactionArgs(
+  params: CreateTransactionParams,
+): Record<string, unknown> {
+  const splitLines = params.payments;
+  const rpcItems = params.items.map((item) => ({
+    product_id: item.product.id,
+    qty: item.qty,
+    unit_price: item.product.sell_price,
+    discount: 0,
+    subtotal: item.product.sell_price * item.qty,
+    ...(item.note ? { description: item.note } : {}),
+  }));
+
+  return {
     p_items: rpcItems,
     p_subtotal: params.subtotal,
     p_discount: params.discount ?? 0,
@@ -346,15 +435,27 @@ export async function createTransaction(
     // ── TAMBAHAN (036) ── pelanggan + poin dipakai. Poin yang DIDAPAT dihitung
     // server (aturan di loyalty_earn_unit()), bukan dikirim dari sini.
     p_customer_id: params.customerId ?? null,
-    p_points_redeemed: pointsRedeemed,
-    },
-  );
+    p_points_redeemed: params.pointsRedeemed ?? 0,
+  };
+}
 
-  if (error) {
-    console.error("create_transaction RPC error:", error);
-    throw new Error(error.message || "Gagal menyimpan transaksi.");
-  }
+interface CreateTransactionRaw {
+  success?: boolean;
+  transaction_id: string;
+  receipt_no: string;
+  payment_id: string;
+  payments?: CreatedPaymentRaw[];
+  change_amount?: number | string | null;
+  points_redeemed?: number | string | null;
+  points_earned?: number | string | null;
+  points_balance?: number | string | null;
+}
 
+function normalizeCreateTransactionResult(
+  raw: unknown,
+  params: CreateTransactionParams,
+): CreateTransactionResult {
+  const data = raw as CreateTransactionRaw | null;
   if (!data?.success) {
     throw new Error("Transaksi gagal disimpan.");
   }

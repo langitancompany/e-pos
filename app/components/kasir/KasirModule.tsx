@@ -22,7 +22,7 @@
 // Kontrak ke luar TIDAK berubah: props KasirModule, props yang dikirim ke
 // PaymentModal / KasirModulePC / KasirTopBar, dan import dinamis di page.tsx.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import BarcodeScanModal from "./BarcodeScanModal";
 import PaymentModal from "./PaymentModal";
@@ -69,6 +69,10 @@ import {
   parseDigits,
 } from "@/lib/pos/kasirLogic";
 import Button from "@/app/components/ui/Button";
+import OfflineQueueModal from "./OfflineQueueModal";
+import { useConnection } from "@/lib/pos/offline/connection";
+import { useOutbox } from "@/lib/pos/offline/outbox";
+import { applyPendingStock, pendingQtyByProduct } from "@/lib/pos/offline/offlineLogic";
 
 interface KasirModuleProps {
   // Keluar dari layar Kasir balik ke Dashboard — dipakai saat kasir
@@ -84,7 +88,33 @@ export default function KasirModule({
   onExitKasir,
   onOpenMenu,
 }: KasirModuleProps) {
-  const { products, isLoading, error, refetch } = useProducts();
+  const {
+    products: serverProducts,
+    isLoading,
+    error,
+    refetch,
+  } = useProducts();
+
+  // ── TAMBAHAN (mode offline, 067) ── Stok yang ditampilkan dikurangi penjualan offline
+  // yang belum terkirim, supaya kasir tidak menjual melebihi stok terakhir yang diketahui.
+  const { online } = useConnection();
+  const outbox = useOutbox();
+  const [isOfflineQueueOpen, setIsOfflineQueueOpen] = useState(false);
+  const pendingSales = useMemo(
+    () => outbox.sales.filter((s) => s.status === "pending"),
+    [outbox.sales],
+  );
+  const failedCount = outbox.sales.length - pendingSales.length;
+  const products = useMemo(
+    () => applyPendingStock(serverProducts, pendingQtyByProduct(outbox.sales)),
+    [serverProducts, outbox.sales],
+  );
+  // Antrean berkurang (penjualan offline masuk server): muat ulang stok dari server.
+  const prevQueueSize = useRef(outbox.sales.length);
+  useEffect(() => {
+    if (online && outbox.sales.length < prevQueueSize.current) void refetch();
+    prevQueueSize.current = outbox.sales.length;
+  }, [online, outbox.sales.length, refetch]);
   const { categories } = useCategories();
   const { user } = useAuth();
   const { settings: posSettings, outlet } = useSettings();
@@ -182,7 +212,8 @@ export default function KasirModule({
     () =>
       calcPointsBeingUsed({
         loyaltyEnabled: outlet.loyaltyEnabled,
-        usePoints: customer.usePoints,
+        // Saldo poin tidak bisa dipastikan tanpa server: poin tidak dipakai saat offline.
+        usePoints: customer.usePoints && online,
         customerPoints: selectedCustomerPoints,
         subtotal,
         tax,
@@ -191,6 +222,7 @@ export default function KasirModule({
     [
       outlet.loyaltyEnabled,
       customer.usePoints,
+      online,
       selectedCustomerPoints,
       subtotal,
       tax,
@@ -250,7 +282,27 @@ export default function KasirModule({
       setManualDiscountInput("");
     },
     setTransactionError,
+    isOnline: online,
+    shiftId: activeShift?.id ?? null,
+    branchId: activeShift?.branch_id ?? null,
   });
+
+  // Tutup sesi & kas masuk/keluar dihitung server dari transaksi yang sudah masuk, jadi
+  // keduanya menunggu koneksi dan antrean kosong supaya kas seharusnya tidak meleset.
+  const offlineBlocksShiftAction = (action: string): boolean => {
+    if (!online) {
+      window.alert(`${action} butuh koneksi internet. Penjualan tetap bisa jalan selama offline.`);
+      return true;
+    }
+    if (outbox.sales.length > 0) {
+      window.alert(
+        `Masih ada ${outbox.sales.length} penjualan offline yang belum masuk server. Kirim dulu lewat tombol status di bar atas, baru ${action.toLowerCase()}.`,
+      );
+      setIsOfflineQueueOpen(true);
+      return true;
+    }
+    return false;
+  };
 
   // ── Shortcut keyboard (hanya mode PC & shift terbuka) ──
   useKasirShortcuts(layoutMode === "pc" && !!activeShift, {
@@ -333,8 +385,23 @@ export default function KasirModule({
         onOpenMenu={onOpenMenu}
         heldOrdersCount={hold.heldOrders.length}
         onOpenHeldList={hold.openHeldList}
-        onCloseShift={() => session.setIsCloseModalOpen(true)}
-        onOpenCashMovement={() => session.setIsCashModalOpen(true)}
+        onCloseShift={() => {
+          if (!offlineBlocksShiftAction("Tutup sesi kas")) session.setIsCloseModalOpen(true);
+        }}
+        onOpenCashMovement={() => {
+          if (!online) {
+            window.alert("Kas masuk/keluar butuh koneksi internet.");
+            return;
+          }
+          session.setIsCashModalOpen(true);
+        }}
+        offline={{
+          online,
+          pendingCount: pendingSales.length,
+          failedCount,
+          syncing: outbox.syncing,
+          onOpen: () => setIsOfflineQueueOpen(true),
+        }}
         layoutMode={layoutMode}
         onToggleLayout={toggleLayoutMode}
         variant={layoutMode === "pc" ? "card" : "strip"}
@@ -499,7 +566,17 @@ export default function KasirModule({
         receipt={checkout.lastReceipt}
         onPrint={outlet.autoPrint ? checkout.handlePrintReceipt : undefined}
         digitalEnabled={posSettings.digitalPaymentEnabled}
+        offline={!online}
       />
+
+      {isOfflineQueueOpen && (
+        <OfflineQueueModal
+          online={online}
+          outbox={outbox}
+          onClose={() => setIsOfflineQueueOpen(false)}
+          onReprint={(receipt) => void printReceipt(receipt)}
+        />
+      )}
 
       {hold.isHoldModalOpen && (
         <KasirHoldModal

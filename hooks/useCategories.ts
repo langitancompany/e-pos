@@ -25,6 +25,8 @@ import {
   categorySaveErrorMessage,
   type CategoryInput,
 } from "@/lib/pos/categoryLogic";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { loadSnapshot, saveSnapshot, snapshotKeys } from "@/lib/pos/offline/snapshots";
 
 const supabase = createClient();
 
@@ -89,7 +91,28 @@ export function useCategories(
 
     const { data, error: fetchError } = await query;
 
+    // ── TAMBAHAN (mode offline, 067) ── Chip kategori Kasir dari salinan terakhir saat offline.
+    const cacheKey = includeInactive ? null : snapshotKeys.categories(branchId);
+    const showCategories = (rows: Category[]) => {
+      setCategories(rows);
+      if (cacheKey) void saveSnapshot(cacheKey, rows);
+    };
+    const fallBackToSnapshot = async (message: string) => {
+      const cached = cacheKey ? await loadSnapshot<Category[]>(cacheKey) : null;
+      if (cached) {
+        setCategories(cached);
+      } else {
+        setError(message);
+        setCategories([]);
+      }
+      setIsLoading(false);
+    };
+
     if (fetchError) {
+      if (isNetworkError(fetchError)) {
+        await fallBackToSnapshot(fetchError.message);
+        return;
+      }
       setError(fetchError.message);
       setCategories([]);
       setIsLoading(false);
@@ -100,20 +123,25 @@ export function useCategories(
 
     // Tanpa outlet aktif, atau migration 054 belum dijalankan: semua kategori tampil (perilaku lama).
     if (!branchId) {
-      setCategories(all);
+      showCategories(all);
       setIsLoading(false);
       return;
     }
 
     const listed = await fetchBranchCategoryRows(branchId);
 
+    if (listed.error && isNetworkError(listed.error)) {
+      await fallBackToSnapshot(listed.error);
+      return;
+    }
+
     if (listed.error) {
       setError(listed.error);
       setCategories([]);
     } else if (listed.missing) {
-      setCategories(all);
+      showCategories(all);
     } else {
-      setCategories(
+      showCategories(
         filterCategoriesForBranch(all, new Set(listed.rows.map((r) => r.category_id))),
       );
     }

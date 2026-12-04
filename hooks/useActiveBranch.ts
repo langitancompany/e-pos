@@ -27,6 +27,8 @@ import {
 } from "@/lib/pos/branches";
 import { selectBranchRows } from "@/lib/pos/branchQuery";
 import { collectSessionDiagnostics } from "@/lib/pos/sessionDiagnostics";
+import { isNetworkError } from "@/lib/pos/offline/network";
+import { loadSnapshot, saveSnapshot, snapshotKeys } from "@/lib/pos/offline/snapshots";
 
 const supabase = createClient();
 
@@ -91,6 +93,16 @@ function withTimeout<T>(work: PromiseLike<T>, ms: number, message: string): Prom
   });
 }
 
+// ── TAMBAHAN (mode offline, 067) ── Daftar outlet terakhir dari server, dipakai kalau
+// server tidak terjangkau supaya Kasir tetap tahu outlet, stok, dan pengaturan struknya.
+async function applyCachedBranches(): Promise<boolean> {
+  const cached = await loadSnapshot<Branch[]>(snapshotKeys.branches());
+  if (!cached || cached.length === 0) return false;
+  const activeId = resolveActiveBranchId(cached, state.activeId ?? readStoredId());
+  emit({ branches: cached, activeId, loaded: true, error: null });
+  return true;
+}
+
 async function fetchBranches(): Promise<void> {
   try {
     const { data: sessionData, error: sessionError } = await withTimeout(
@@ -98,6 +110,9 @@ async function fetchBranches(): Promise<void> {
       SESSION_TIMEOUT_MS,
       "Sesi login tidak terbaca dalam 10 detik.",
     );
+    if (!sessionData.session && (isNetworkError(sessionError) || !navigator.onLine)) {
+      if (await applyCachedBranches()) return;
+    }
     if (!sessionData.session) {
       // Belum login: jangan tandai loaded, nanti dimuat ulang saat login.
       // Pesan error dari getSession() (mis. refresh token ditolak) dan kondisi
@@ -121,6 +136,7 @@ async function fetchBranches(): Promise<void> {
     );
 
     if (errorMessage) {
+      if (isNetworkError(errorMessage) && (await applyCachedBranches())) return;
       // Paling sering: migration 047 belum dijalankan -> app tetap jalan tanpa mode cabang.
       emit({ branches: [], activeId: null, loaded: true, error: errorMessage });
       return;
@@ -130,7 +146,9 @@ async function fetchBranches(): Promise<void> {
     const activeId = resolveActiveBranchId(branches, state.activeId ?? readStoredId());
     writeStoredId(activeId);
     emit({ branches, activeId, loaded: true, error: null });
+    void saveSnapshot(snapshotKeys.branches(), branches);
   } catch (err) {
+    if (await applyCachedBranches()) return;
     console.error("useActiveBranch: gagal memuat cabang:", err);
     emit({
       ...state,

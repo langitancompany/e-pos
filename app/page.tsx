@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Sidebar from "./components/layout/Sidebar";
 // ── TAMBAHAN (header/topbar) ── Lihat catatan header lengkap di file ini.
 import Header from "./components/layout/Header";
+import OfflineBanner from "./components/misc/OfflineBanner";
 // ── TAMBAHAN (refresh tetap di halaman terakhir) ── Lihat lib/pos/activeMenu.ts.
 import { readStoredMenu, saveActiveMenu } from "@/lib/pos/activeMenu";
 
@@ -218,6 +219,7 @@ export default function LCOPOS() {
         {!isKasirFullscreen && (
           <Header activeMenu={activeMenu} onOpenKasir={openKasir} />
         )}
+        {!isKasirFullscreen && <OfflineBanner onOpenKasir={openKasir} />}
 
         <div className="min-h-0 flex-1">
           {isMenuRestored && activeMenu === "dashboard" && (

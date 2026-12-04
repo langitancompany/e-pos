@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { X, CheckCircle2, AlertTriangle } from "lucide-react";
+import { X, CheckCircle2, AlertTriangle, WifiOff } from "lucide-react";
 import type {
   CreatedPayment,
   PaymentMethod,
   SplitPaymentLine,
 } from "@/lib/pos/transactionApi";
 import { validateSplitPayments } from "@/lib/pos/transactionApi";
+import { isOfflineMethod } from "@/lib/pos/offline/offlineLogic";
 // ── PERBAIKAN (konsep baru: preview struk + cetak manual) ── Sebelumnya di
 // sini ada tipe `ReceiptPreviewData` yang didefinisikan ULANG secara manual
 // (supaya PaymentModal "tidak perlu tahu" bentuk printLogic.ts) — tapi itu
@@ -146,6 +147,8 @@ type PaymentModalProps = {
   onPrint?: () => void;
   /** Tampilkan metode Digital (Midtrans). Default false = hanya Tunai & Piutang. */
   digitalEnabled?: boolean;
+  /** ── TAMBAHAN (mode offline, 067) ── Server tidak terjangkau: hanya Tunai & Transfer. */
+  offline?: boolean;
 };
 
 export default function PaymentModal({
@@ -162,11 +165,15 @@ export default function PaymentModal({
   receipt,
   onPrint,
   digitalEnabled = false,
+  offline = false,
 }: PaymentModalProps) {
   // Daftar metode yang boleh dipilih; DIGITAL hanya kalau diaktifkan di Pengaturan.
-  const availableMethods = digitalEnabled
-    ? METHODS
-    : METHODS.filter((m) => m.value !== "DIGITAL");
+  // Offline: hanya metode yang tidak butuh server (lib/pos/offline/offlineLogic.ts).
+  const availableMethods = offline
+    ? METHODS.filter((m) => isOfflineMethod(m.value))
+    : digitalEnabled
+      ? METHODS
+      : METHODS.filter((m) => m.value !== "DIGITAL");
   const [method, setMethod] = useState<PaymentMethod>("CASH");
   const [paidAmount, setPaidAmount] = useState<number>(0);
 
@@ -748,6 +755,16 @@ export default function PaymentModal({
 
       <div className="p-5 flex-1 overflow-y-auto">
         <PaymentSummaryCard subtotal={subtotal} tax={tax} total={total} />
+
+        {offline && (
+          <p className="mb-4 flex gap-2 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+            <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Sedang offline. Penjualan disimpan di perangkat ini dan dikirim otomatis saat koneksi kembali.
+              Hanya Tunai dan QRIS/Transfer; poin pelanggan tidak dipakai.
+            </span>
+          </p>
+        )}
 
         {/* ── TAMBAHAN (021) ── Pemilih mode: satu metode / split. Hanya tampil
             kalau parent menyediakan onConfirmSplitPayment. */}
